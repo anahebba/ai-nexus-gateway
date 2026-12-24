@@ -3,7 +3,7 @@ package com.ainexus.nexusgateway.provider.ollama;
 import com.ainexus.nexusgateway.provider.*;
 import java.util.List;
 import org.springframework.stereotype.Component;
-
+import java.util.ArrayList;
 @Component
 public class OllamaAdapter implements ProviderAdapter {
 
@@ -19,10 +19,14 @@ public class OllamaAdapter implements ProviderAdapter {
     @Override
     public AiResponse call(AiRequest request) {
         long start = System.nanoTime();
+        List<OllamaRequest.Message> messages = new ArrayList<>();
+        if (request.systemPrompt() != null) {
+            messages.add(new OllamaRequest.Message("system", request.systemPrompt()));
+        }
+        messages.add(new OllamaRequest.Message("user", request.prompt()));
+
         OllamaResponse response = client.send(new OllamaRequest(
-                request.model(),
-                List.of(new OllamaRequest.Message("user", request.prompt())),
-                false,
+                request.model(), messages, false,
                 new OllamaRequest.Options(request.maxTokens())));
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
 

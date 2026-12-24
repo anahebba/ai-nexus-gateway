@@ -1,0 +1,19 @@
+package com.ainexus.nexusgateway.registry;
+
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+public interface UseCaseConfigRepository extends JpaRepository<UseCaseConfig, UUID> {
+
+    @Query("""
+        select c from UseCaseConfig c
+        join fetch c.promptVersion
+        join c.useCase u
+        where u.application.id = :applicationId
+          and u.useCaseKey = :useCaseKey
+          and c.active = true
+        """)
+    Optional<UseCaseConfig> findActive(UUID applicationId, String useCaseKey);
+}

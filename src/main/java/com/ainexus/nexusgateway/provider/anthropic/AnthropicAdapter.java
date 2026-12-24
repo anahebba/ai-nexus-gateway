@@ -21,7 +21,7 @@ public class AnthropicAdapter implements ProviderAdapter {
     public AiResponse call(AiRequest request) {
         long start = System.nanoTime();
         AnthropicResponse response = client.send(new AnthropicRequest(
-                request.model(), request.maxTokens(),
+                request.model(), request.maxTokens(), request.systemPrompt(),
                 List.of(new Message("user", request.prompt()))));
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
 
