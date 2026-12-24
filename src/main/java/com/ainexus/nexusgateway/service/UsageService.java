@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
+/** Builds the numbers for the usage page. */
 @Service
 public class UsageService {
 
@@ -25,6 +26,7 @@ public class UsageService {
         Application app = apiKeys.authenticate(rawKey);
         Totals totals = logs.findTotals(app.getId());
 
+        // An app with no calls gets null for the sums, so we use 0 instead
         long calls = totals.getCalls();
         long successful = totals.getSuccessful() == null ? 0 : totals.getSuccessful();
         BigDecimal cost = totals.getCostUsd() == null ? BigDecimal.ZERO : totals.getCostUsd();
@@ -40,6 +42,7 @@ public class UsageService {
                 cost, latency, recent);
     }
 
+    // Copies only what the page needs, so a new private column cannot leak by accident
     private UsageReport.Call toCall(ExecutionLog log) {
         return new UsageReport.Call(log.getCreatedAt(), log.getUseCaseKey(), log.getProvider(),
                 log.getModel(), log.getPromptVersion(), log.getInputTokens(),

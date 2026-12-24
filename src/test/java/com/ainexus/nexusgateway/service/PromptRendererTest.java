@@ -7,6 +7,7 @@ import com.ainexus.nexusgateway.exception.NexusException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
+/** Tests that blanks are filled in, and that a missing input is refused. */
 class PromptRendererTest {
 
     private final PromptRenderer renderer = new PromptRenderer();

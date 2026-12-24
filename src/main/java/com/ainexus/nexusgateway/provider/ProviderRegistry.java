@@ -6,6 +6,10 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
+/**
+ * Step 5 of every call starts here: finds the right adapter by its name.
+ * A new provider needs a new adapter class. Nothing in this file changes.
+ */
 @Component
 public class ProviderRegistry {
 
@@ -19,6 +23,7 @@ public class ProviderRegistry {
     public ProviderAdapter get(String name) {
         ProviderAdapter adapter = adapters.get(name);
         if (adapter == null) {
+            // The database has a name we do not know, so say which names are possible
             throw new IllegalArgumentException(
                     "Unknown provider '" + name + "'. Available: " + adapters.keySet());
         }

@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+/** Step 7 of every call: saves one row about it. */
 @Component
 public class ExecutionLogger {
 
@@ -20,6 +21,8 @@ public class ExecutionLogger {
         try {
             repository.save(entry);
         } catch (RuntimeException e) {
+            // The user already has an answer, so a failed save must not break the call.
+            // Only developers see this message
             log.error("Could not save execution log", e);
         }
     }

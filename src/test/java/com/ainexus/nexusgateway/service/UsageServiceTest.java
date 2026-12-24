@@ -15,6 +15,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+/** Tests the numbers of the usage page. */
 class UsageServiceTest {
 
     private final UUID appId = UUID.randomUUID();

@@ -8,6 +8,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+/** Sends web requests to Ollama, which runs AI models on your own computer. No key is needed. */
 @Component
 public class OllamaClient {
 
@@ -15,10 +16,12 @@ public class OllamaClient {
 
     public OllamaClient(@Value("${nexus.ollama.base-url}") String baseUrl) {
         HttpClient httpClient = HttpClient.newBuilder()
+                // the simpler version of HTTP is enough for a local server
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        // A laptop is slower than Claude's servers, so wait up to 120 seconds
         factory.setReadTimeout(Duration.ofSeconds(120));
 
         this.restClient = RestClient.builder()

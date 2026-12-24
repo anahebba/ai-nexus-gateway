@@ -14,6 +14,7 @@ import com.ainexus.nexusgateway.repository.ApiKeyRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
+/** Tests that a key is checked by its hash, and that bad keys are refused. */
 class ApiKeyServiceTest {
 
     // SHA-256 of "nx_demo_key", calculated outside our code

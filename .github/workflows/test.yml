@@ -1,9 +1,11 @@
 name: Tests
+# Run all tests on a clean computer at every push
 on: [push, pull_request]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    # An empty Postgres, only for this test run
     services:
       postgres:
         image: postgres:16
@@ -17,6 +19,7 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       DB_PASSWORD: test
+      # The tests never call Claude, so a fake key is enough
       ANTHROPIC_API_KEY: not-a-real-key
     steps:
       - uses: actions/checkout@v4

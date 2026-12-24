@@ -43,6 +43,9 @@ There is no model, prompt or provider in the request. The response says what was
 - **Works with more than one provider.** Claude and a local Ollama model sit behind one interface.
 - **Records every authenticated call** with tokens, cost, latency and status, including rejected and failed ones.
 - **Keeps keys safe.** Applications never see the provider key, and their own keys are stored only as SHA-256 hashes.
+- **Limits how fast each application can call.** 10 quick calls, then 1 new call every 6 seconds. The count is kept in Redis, so several copies of the gateway can share it.
+- **Keeps the active setup in Redis** for 60 seconds, and removes it when an admin switches the prompt version.
+- **Shows usage** on a small page at `/usage.html`: calls, cost, failures and speed for one application.
 - **Gives clear errors** without leaking the provider's internal details.
 
 ## How a call works
@@ -51,7 +54,9 @@ There is no model, prompt or provider in the request. The response says what was
 flowchart TD
     A[Application] --> B{API key valid?}
     B -- no --> E1[401 INVALID_API_KEY]
-    B -- yes --> C{Active setup for this use case?}
+    B -- yes --> R{Calls left?}
+    R -- no --> E6[429 TOO_MANY_REQUESTS]
+    R -- yes --> C{Active setup for this use case?}
     C -- no --> E2[404 USE_CASE_NOT_FOUND]
     C -- yes --> D{All prompt inputs present?}
     D -- no --> E3[400 MISSING_INPUT]
@@ -62,7 +67,7 @@ flowchart TD
     G --> H[Return the answer]
 ```
 
-The three checks run before the provider is called, so a bad request costs nothing. After the key check, every path writes one row to `execution_log`.
+The four checks run before the provider is called, so a bad request costs nothing. After the key check, every path writes one row to `execution_log`.
 
 ## Design decisions
 
@@ -73,16 +78,18 @@ The three checks run before the provider is called, so a bad request costs nothi
 | Prompt, model and limits in one configuration row | Undoing a change restores all of them together | One more table |
 | Partial unique index on the active row | The database allows only one active setup per use case | The old row must be switched off first |
 | No transaction around the AI call | A slow provider cannot hold database connections | Reading and logging are separate steps |
+| Rate limit in a Lua script inside Redis | Two calls cannot use the same last call | A second language in the project |
+| Calls continue when Redis is down | A helper should not stop the service | No rate limit during that time |
 | `BigDecimal` for cost, and null when the price is unknown | No rounding surprises, and unknown is not reported as free | Reports must handle empty values |
 | Plain HTTP calls instead of an AI framework | Every field sent and received is visible | More code to maintain |
 
 ## Tech
 
-Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL, Flyway, JUnit, Mockito, Docker, GitHub Actions. Hosted on Render, with the database on Neon.
+Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL, Redis, Flyway, JUnit, Mockito, Docker, GitHub Actions. Hosted on Render, with the database on Neon.
 
 ## Run it locally
 
-You need Java 21 and PostgreSQL. Ollama is optional.
+You need Java 21, PostgreSQL and Redis. Ollama is optional.
 
 ```bash
 createuser ainexus --pwprompt
@@ -94,6 +101,7 @@ Create a `.env` file next to `pom.xml`. Git ignores it.
 ```
 DB_PASSWORD=your_database_password
 ANTHROPIC_API_KEY=your_claude_api_key
+NEXUS_ADMIN_KEY=choose_an_admin_key
 ```
 
 Start the app. Flyway creates the tables.
@@ -127,7 +135,7 @@ A fake provider replaces the real one, so the tests make no AI calls. One test s
 | Package | Responsibility |
 | --- | --- |
 | `controller` | Receives HTTP requests |
-| `service` | Runs each call, checks keys, fills in prompts, calculates cost and usage |
+| `service` | Runs each call, checks keys and rate limits, finds the setup, fills in prompts, calculates cost and usage |
 | `repository` | Reads and writes the database |
 | `entity` | Database tables as Java classes |
 | `dto` | Data sent back to the caller |
@@ -140,11 +148,11 @@ My [employee salary management app](https://github.com/anahebba/Employee-salary-
 
 ## Known limits
 
-- No rate limits or budgets per application yet.
+- The rate limit is the same for every application, and there are no budgets yet.
 - No automatic retry or fallback to another provider yet.
 - Higher prices for prompts over 100,000 tokens are not handled.
 - Logs show that a call succeeded, not that the answer is correct. That needs evals.
 
 ## Next
 
-Usage page, then Redis (cache and rate limits), Kafka (event pipeline), circuit breakers with fallback, and guardrails.
+Budgets and saved answers in Redis, then Kafka (event pipeline), circuit breakers with fallback, and guardrails.

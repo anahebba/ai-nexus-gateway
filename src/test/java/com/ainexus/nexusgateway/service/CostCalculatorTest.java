@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
+/** Tests the cost calculation, and that an unknown price gives null and not 0. */
 class CostCalculatorTest {
 
     private final ModelPriceRepository prices = mock(ModelPriceRepository.class);

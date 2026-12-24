@@ -7,8 +7,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+/** Reads the setup of a use case from Postgres, and switches it. */
 public interface UseCaseConfigRepository extends JpaRepository<UseCaseConfig, UUID> {
 
+    // The setup that is switched on for this app and use case, with its prompt already loaded
     @Query("""
         select c from UseCaseConfig c
         join fetch c.promptVersion
@@ -30,17 +32,19 @@ public interface UseCaseConfigRepository extends JpaRepository<UseCaseConfig, UU
           and u.useCaseKey = :useCaseKey
           and p.version = :version
         """)
-    Optional<Ids> findIds(String applicationName, String useCaseKey, int version);
+    Optional<SetupIds> findIdsForPromptVersion(String applicationName, String useCaseKey, int version);
 
+    // These two run together in one transaction, see PromptVersionAdminService
     @Modifying
     @Query("update UseCaseConfig c set c.active = false where c.useCase.id = :useCaseId")
-    void switchOff(UUID useCaseId);
+    void switchOffAllSetups(UUID useCaseId);
 
     @Modifying
     @Query("update UseCaseConfig c set c.active = true where c.id = :configId")
-    void switchOn(UUID configId);
+    void switchOnSetup(UUID configId);
 
-    interface Ids {
+    // Holds only the three ids we need, not whole rows. This is called a projection
+    interface SetupIds {
         UUID getConfigId();
         UUID getUseCaseId();
         UUID getApplicationId();

@@ -3,6 +3,10 @@ package com.ainexus.nexusgateway.entity;
 import jakarta.persistence.*;
 import java.util.UUID;
 
+/**
+ * One complete setup for a use case: which prompt, provider, model and token limit.
+ * A use case can have many setups, but the database allows only one active setup.
+ */
 @Entity
 @Table(name = "use_case_config")
 public class UseCaseConfig {
@@ -18,8 +22,10 @@ public class UseCaseConfig {
 
     private String provider;
     private String model;
+    // The most tokens the AI may write in its answer
     private Integer maxTokens;
 
+    // The column is called is_active and the field active, so we connect them ourselves
     @Column(name = "is_active")
     private boolean active;
 

@@ -6,7 +6,10 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+/** Finds the price that applies now. */
 public interface ModelPriceRepository extends JpaRepository<ModelPrice, UUID> {
+    // Spring builds the SQL from this long name:
+    // same provider and model, start date already passed, newest first
     Optional<ModelPrice> findFirstByProviderAndModelAndValidFromLessThanEqualOrderByValidFromDesc(
             String provider, String model, Instant now);
 }

@@ -3,6 +3,7 @@ package com.ainexus.nexusgateway.entity;
 import jakarta.persistence.*;
 import java.util.UUID;
 
+/** One row of the application table: an app that may use AI Nexus, such as salary-app. */
 @Entity
 @Table(name = "application")
 public class Application {

@@ -4,6 +4,7 @@ import com.ainexus.nexusgateway.provider.*;
 import java.util.List;
 import org.springframework.stereotype.Component;
 import java.util.ArrayList;
+/** Translates between our own format and the format of Ollama. */
 @Component
 public class OllamaAdapter implements ProviderAdapter {
 
@@ -19,12 +20,14 @@ public class OllamaAdapter implements ProviderAdapter {
     @Override
     public AiResponse call(AiRequest request) {
         long start = System.nanoTime();
+        // Ollama takes the system prompt as the first message
         List<OllamaRequest.Message> messages = new ArrayList<>();
         if (request.systemPrompt() != null) {
             messages.add(new OllamaRequest.Message("system", request.systemPrompt()));
         }
         messages.add(new OllamaRequest.Message("user", request.prompt()));
 
+        // false = send the whole answer at once, not word by word
         OllamaResponse response = client.send(new OllamaRequest(
                 request.model(), messages, false,
                 new OllamaRequest.Options(request.maxTokens())));
@@ -37,6 +40,7 @@ public class OllamaAdapter implements ProviderAdapter {
                 orZero(response.outputTokens()), latencyMs);
     }
 
+    // Ollama's words -> our words
     private StopReason toStopReason(String reason) {
         return switch (reason) {
             case "stop" -> StopReason.COMPLETED;
@@ -45,6 +49,7 @@ public class OllamaAdapter implements ProviderAdapter {
         };
     }
 
+    // Ollama can leave out a token count, so use 0
     private int orZero(Integer value) {
         return value == null ? 0 : value;
     }

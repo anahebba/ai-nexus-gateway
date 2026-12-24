@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
+/** Translates between our own format and the format of Claude. */
 @Component
 public class AnthropicAdapter implements ProviderAdapter {
 
@@ -25,6 +26,7 @@ public class AnthropicAdapter implements ProviderAdapter {
                 List.of(new Message("user", request.prompt()))));
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
 
+        // Claude can also send thinking blocks, so keep only the text
         String text = response.content().stream()
                 .filter(block -> "text".equals(block.type()))
                 .map(ContentBlock::text)
@@ -36,6 +38,7 @@ public class AnthropicAdapter implements ProviderAdapter {
                 response.usage().outputTokens(), latencyMs);
     }
 
+    // Claude's words -> our words. An empty or unknown reason becomes OTHER
     private StopReason toStopReason(String reason) {
         return switch (reason) {
             case "end_turn" -> StopReason.COMPLETED;

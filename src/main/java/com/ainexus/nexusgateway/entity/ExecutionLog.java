@@ -5,6 +5,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * One row of the execution_log table: the record of one call.
+ * It is created when the call starts, and filled in as the call goes on.
+ */
 @Entity
 @Table(name = "execution_log")
 public class ExecutionLog {
@@ -26,17 +30,20 @@ public class ExecutionLog {
 
     protected ExecutionLog() {}
 
+    // 1. The key was accepted: we know the app and the use case
     public ExecutionLog(UUID applicationId, String useCaseKey) {
         this.applicationId = applicationId;
         this.useCaseKey = useCaseKey;
     }
 
+    // 2. The setup was found
     public void setup(int promptVersion, String provider, String model) {
         this.promptVersion = promptVersion;
         this.provider = provider;
         this.model = model;
     }
 
+    // 3a. The AI answered
     public void success(int inputTokens, int outputTokens, BigDecimal costUsd, long latencyMs) {
         this.status = "SUCCESS";
         this.inputTokens = inputTokens;
@@ -45,6 +52,7 @@ public class ExecutionLog {
         this.latencyMs = latencyMs;
     }
 
+    // 3b. Something went wrong: REJECTED is the caller's mistake, FAILED is our side or the AI
     public void failure(String status, String errorMessage) {
         this.status = status;
         this.errorMessage = errorMessage;

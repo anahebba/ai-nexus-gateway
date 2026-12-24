@@ -2,6 +2,10 @@ package com.ainexus.nexusgateway.provider.ollama;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+/**
+ * The JSON that Ollama sends back.
+ * prompt_eval_count = input tokens, eval_count = output tokens.
+ */
 public record OllamaResponse(
         String model,
         OllamaRequest.Message message,

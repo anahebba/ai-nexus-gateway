@@ -2,48 +2,55 @@ package com.ainexus.nexusgateway.service;
 
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.repository.UseCaseConfigRepository;
-import com.ainexus.nexusgateway.repository.UseCaseConfigRepository.Ids;
+import com.ainexus.nexusgateway.repository.UseCaseConfigRepository.SetupIds;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * Switches a use case to another prompt version. It changes Postgres and then removes the old copy
+ * from Redis. Both happen here, so nobody can forget the second step.
+ */
 @Service
-public class AdminService {
+public class PromptVersionAdminService {
 
     private final String adminKey;
     private final UseCaseConfigRepository configs;
-    private final SetupService setups;
+    private final UseCaseSetupService useCaseSetups;
     private final TransactionTemplate transaction;
 
-    public AdminService(@Value("${nexus.admin-key}") String adminKey,
-                        UseCaseConfigRepository configs, SetupService setups,
+    public PromptVersionAdminService(@Value("${nexus.admin-key}") String adminKey,
+                        UseCaseConfigRepository configs, UseCaseSetupService useCaseSetups,
                         TransactionTemplate transaction) {
         this.adminKey = adminKey;
         this.configs = configs;
-        this.setups = setups;
+        this.useCaseSetups = useCaseSetups;
         this.transaction = transaction;
     }
 
-    public void activate(String key, String application, String useCaseKey, int version) {
+    public void activatePromptVersion(String key, String application, String useCaseKey, int version) {
+        // An app's own key is not enough here
         checkAdmin(key);
 
-        Ids ids = configs.findIds(application, useCaseKey, version)
+        SetupIds setupIds = configs.findIdsForPromptVersion(application, useCaseKey, version)
                 .orElseThrow(() -> new NexusException(404, "SETUP_NOT_FOUND",
                         "No setup for " + useCaseKey + " version " + version));
 
-        // 1. CHANGE the cupboard: both updates happen, or neither does
+        // 1. Change Postgres. In a transaction, both updates happen or neither does
         transaction.executeWithoutResult(status -> {
-            configs.switchOff(ids.getUseCaseId());
-            configs.switchOn(ids.getConfigId());
+            configs.switchOffAllSetups(setupIds.getUseCaseId());
+            configs.switchOnSetup(setupIds.getConfigId());
         });
 
-        // 2. CLEAR the wall, only after the change is saved
-        setups.forget(ids.getApplicationId(), useCaseKey);
+        // 2. Remove the old copy from Redis, only after the change is saved
+        useCaseSetups.removeFromRedis(setupIds.getApplicationId(), useCaseKey);
     }
 
     private void checkAdmin(String key) {
+        // When no admin key is set, nobody gets in.
+        // isEqual always takes the same time, so an attacker learns nothing from the speed
         boolean valid = key != null && !adminKey.isBlank() && MessageDigest.isEqual(
                 key.getBytes(StandardCharsets.UTF_8), adminKey.getBytes(StandardCharsets.UTF_8));
         if (!valid) {

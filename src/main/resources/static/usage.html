@@ -65,6 +65,7 @@
   </section>
 </main>
 <script>
+  // Small helpers to find an element and to format numbers
   const el = id => document.getElementById(id);
   const show = (value, format = String) => value == null ? '–' : format(value);
   const money = value => '$' + Number(value).toFixed(6);
@@ -73,11 +74,13 @@
   let key = '';   // kept in memory only, so closing the page forgets it
   let timer;
 
+  // Asks Nexus for the numbers. Runs on a click, and then again every 5 seconds
   async function load() {
     clearTimeout(timer);
     let again = true;
     try {
       const response = await fetch('/v1/usage', { headers: { 'X-API-Key': key } });
+      // A wrong key will not become right, so stop asking
       if (response.status === 401) {
         again = false;
         el('report').hidden = true;
@@ -90,9 +93,11 @@
       el('message').textContent = error instanceof TypeError
         ? 'AI Nexus cannot be reached. Trying again.' : error.message;
     }
+    // Ask again in 5 seconds, so new calls appear by themselves
     if (again) timer = setTimeout(load, 5000);
   }
 
+  // Puts the numbers on the page
   function render(report) {
     el('app').textContent = 'Application: ' + report.application;
     el('calls').textContent = number(report.calls);
@@ -104,6 +109,7 @@
     el('report').hidden = false;
   }
 
+  // Builds one table row for one call
   function row(call) {
     const tr = document.createElement('tr');
     const cell = (text, className = '') => {
@@ -125,6 +131,7 @@
     return tr;
   }
 
+  // The Show usage button: remember the key and load the numbers
   el('form').addEventListener('submit', event => {
     event.preventDefault();
     key = el('key').value.trim();

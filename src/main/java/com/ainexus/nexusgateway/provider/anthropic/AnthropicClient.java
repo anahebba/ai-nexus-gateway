@@ -8,6 +8,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+/** Sends web requests to Claude. It knows the address, the key and the timeouts, and nothing else. */
 @Component
 public class AnthropicClient {
 
@@ -17,10 +18,12 @@ public class AnthropicClient {
             @Value("${nexus.anthropic.base-url}") String baseUrl,
             @Value("${nexus.anthropic.api-key}") String apiKey) {
 
+        // Wait at most 5 seconds for a connection
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        // Wait at most 60 seconds for the answer. Without a limit, a stuck call holds a thread forever
         factory.setReadTimeout(Duration.ofSeconds(60));
 
         this.restClient = RestClient.builder()

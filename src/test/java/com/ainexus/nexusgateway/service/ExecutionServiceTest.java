@@ -2,8 +2,10 @@ package com.ainexus.nexusgateway.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 
+/** Tests one call from start to finish, with a fake AI and without a database or Redis. */
 class ExecutionServiceTest {
 
     /** Stands in for Claude, so tests are free, fast and give the same answer every time. */
@@ -53,7 +56,8 @@ class ExecutionServiceTest {
     private static final Map<String, String> INPUTS = Map.of("headcount", "120");
 
     private final FakeProvider provider = new FakeProvider();
-    private final SetupService setups = mock(SetupService.class);
+    private final UseCaseSetupService useCaseSetups = mock(UseCaseSetupService.class);
+    private final RateLimiter rateLimiter = mock(RateLimiter.class);
     private final ExecutionLogger logger = mock(ExecutionLogger.class);
     private ExecutionService service;
 
@@ -65,16 +69,16 @@ class ExecutionServiceTest {
         ApiKeyService apiKeys = mock(ApiKeyService.class);
         when(apiKeys.authenticate("key")).thenReturn(app);
 
-        when(setups.find(appId, "insights")).thenReturn(new UseCaseSetup(
+        when(useCaseSetups.find(appId, "insights")).thenReturn(new UseCaseSetup(
                 "FAKE", "fake-model", 200, 1, "Be brief.", "Headcount {{headcount}}"));
-        when(setups.find(appId, "unknown")).thenThrow(
+        when(useCaseSetups.find(appId, "unknown")).thenThrow(
                 new NexusException(404, "USE_CASE_NOT_FOUND", "No active setup"));
 
         CostCalculator costs = mock(CostCalculator.class);
         when(costs.calculate(anyString(), anyString(), anyInt(), anyInt()))
                 .thenReturn(new BigDecimal("0.000010"));
 
-        service = new ExecutionService(apiKeys, setups, new PromptRenderer(),
+        service = new ExecutionService(apiKeys, rateLimiter, useCaseSetups, new PromptRenderer(),
                 new ProviderRegistry(List.of(provider)), costs, logger);
     }
 
@@ -108,6 +112,18 @@ class ExecutionServiceTest {
     }
 
     @Test
+    void refusesTooManyCallsBeforeCallingTheProvider() {
+        doThrow(new NexusException(429, "TOO_MANY_REQUESTS", "Too many calls"))
+                .when(rateLimiter).stopIfTooManyCalls(any());
+
+        NexusException error = failingCall("insights", INPUTS);
+
+        assertThat(error.getStatus()).isEqualTo(429);
+        assertThat(provider.lastRequest).isNull();
+        assertThat(savedLog().getStatus()).isEqualTo("REJECTED");
+    }
+
+    @Test
     void rejectsAnUnknownUseCase() {
         NexusException error = failingCall("unknown", INPUTS);
 
@@ -134,11 +150,13 @@ class ExecutionServiceTest {
         assertThat(failingCall("insights", INPUTS).getStatus()).isEqualTo(504);
     }
 
+    // Makes a call that must fail, and returns the error
     private NexusException failingCall(String useCase, Map<String, String> inputs) {
         return catchThrowableOfType(NexusException.class,
                 () -> service.execute("key", useCase, inputs));
     }
 
+    // Returns the row that was given to the logger
     private ExecutionLog savedLog() {
         ArgumentCaptor<ExecutionLog> captor = ArgumentCaptor.forClass(ExecutionLog.class);
         verify(logger).save(captor.capture());

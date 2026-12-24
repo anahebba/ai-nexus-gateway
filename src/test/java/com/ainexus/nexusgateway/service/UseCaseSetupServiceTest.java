@@ -26,20 +26,22 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.json.JsonMapper;
 
-class SetupServiceTest {
+/** Tests when the setup comes from Redis and when it comes from Postgres. */
+class UseCaseSetupServiceTest {
 
     private static final UseCaseSetup SETUP =
             new UseCaseSetup("FAKE", "fake-model", 200, 1, "Be brief.", "Hello {{name}}");
 
     private final UUID appId = UUID.randomUUID();
-    private final String name = "config:" + appId + ":greet";
+    private final String redisKey = "config:" + appId + ":greet";
     private final JsonMapper json = JsonMapper.builder().build();
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
     @SuppressWarnings("unchecked")
     private final ValueOperations<String, String> values = mock(ValueOperations.class);
     private final UseCaseConfigRepository configs = mock(UseCaseConfigRepository.class);
-    private final SetupService service = new SetupService(redis, configs, json);
+    private final UseCaseSetupService service = new UseCaseSetupService(redis, configs, json);
 
+    // Postgres has one use case called greet. Redis starts empty
     @BeforeEach
     void setUp() {
         when(redis.opsForValue()).thenReturn(values);
@@ -56,17 +58,17 @@ class SetupServiceTest {
     }
 
     @Test
-    void hitDoesNotAskPostgres() {
-        when(values.get(name)).thenReturn(json.writeValueAsString(SETUP));
+    void usesTheRedisCopyWithoutAskingPostgres() {
+        when(values.get(redisKey)).thenReturn(json.writeValueAsString(SETUP));
 
         assertThat(service.find(appId, "greet")).isEqualTo(SETUP);
         verifyNoInteractions(configs);
     }
 
     @Test
-    void missAsksPostgresAndKeepsACopyFor60Seconds() {
+    void asksPostgresAndSavesACopyFor60SecondsWhenRedisHasNone() {
         assertThat(service.find(appId, "greet")).isEqualTo(SETUP);
-        verify(values).set(eq(name), anyString(), eq(Duration.ofSeconds(60)));
+        verify(values).set(eq(redisKey), anyString(), eq(Duration.ofSeconds(60)));
     }
 
     @Test
@@ -77,7 +79,7 @@ class SetupServiceTest {
     }
 
     @Test
-    void doesNotKeepAnUnknownUseCase() {
+    void doesNotSaveAnUnknownUseCase() {
         assertThatThrownBy(() -> service.find(appId, "unknown"))
                 .isInstanceOf(NexusException.class);
         verify(values, never()).set(anyString(), anyString(), any(Duration.class));

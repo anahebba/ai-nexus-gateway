@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+/** Saves calls, and reads them back for the usage page. */
 public interface ExecutionLogRepository extends JpaRepository<ExecutionLog, UUID> {
 
     /** The database does the adding up, so we never load every row into memory. */

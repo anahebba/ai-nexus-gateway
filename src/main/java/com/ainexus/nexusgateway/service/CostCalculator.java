@@ -6,6 +6,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
 
+/** Step 6 of every call: what did it cost? */
 @Component
 public class CostCalculator {
 
@@ -21,6 +22,7 @@ public class CostCalculator {
                         provider, model, Instant.now())
                 .map(p -> p.getInputPer1k().multiply(BigDecimal.valueOf(inputTokens))
                         .add(p.getOutputPer1k().multiply(BigDecimal.valueOf(outputTokens)))
+                        // prices are per 1,000 tokens, so divide by 1,000
                         .movePointLeft(3)
                         .setScale(6, RoundingMode.HALF_UP))
                 .orElse(null);
