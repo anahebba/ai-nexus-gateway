@@ -9,22 +9,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ainexus.nexusgateway.dto.ExecuteResult;
+import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.entity.Application;
 import com.ainexus.nexusgateway.entity.ExecutionLog;
-import com.ainexus.nexusgateway.entity.PromptVersion;
-import com.ainexus.nexusgateway.entity.UseCaseConfig;
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.provider.AiRequest;
 import com.ainexus.nexusgateway.provider.AiResponse;
 import com.ainexus.nexusgateway.provider.ProviderAdapter;
 import com.ainexus.nexusgateway.provider.ProviderRegistry;
 import com.ainexus.nexusgateway.provider.StopReason;
-import com.ainexus.nexusgateway.repository.UseCaseConfigRepository;
 import java.math.BigDecimal;
 import java.net.http.HttpTimeoutException;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,7 +53,7 @@ class ExecutionServiceTest {
     private static final Map<String, String> INPUTS = Map.of("headcount", "120");
 
     private final FakeProvider provider = new FakeProvider();
-    private final UseCaseConfigRepository configs = mock(UseCaseConfigRepository.class);
+    private final SetupService setups = mock(SetupService.class);
     private final ExecutionLogger logger = mock(ExecutionLogger.class);
     private ExecutionService service;
 
@@ -68,23 +65,16 @@ class ExecutionServiceTest {
         ApiKeyService apiKeys = mock(ApiKeyService.class);
         when(apiKeys.authenticate("key")).thenReturn(app);
 
-        PromptVersion prompt = mock(PromptVersion.class);
-        when(prompt.getVersion()).thenReturn(1);
-        when(prompt.getSystemTemplate()).thenReturn("Be brief.");
-        when(prompt.getUserTemplate()).thenReturn("Headcount {{headcount}}");
-
-        UseCaseConfig config = mock(UseCaseConfig.class);
-        when(config.getPromptVersion()).thenReturn(prompt);
-        when(config.getProvider()).thenReturn("FAKE");
-        when(config.getModel()).thenReturn("fake-model");
-        when(config.getMaxTokens()).thenReturn(200);
-        when(configs.findActive(appId, "insights")).thenReturn(Optional.of(config));
+        when(setups.find(appId, "insights")).thenReturn(new UseCaseSetup(
+                "FAKE", "fake-model", 200, 1, "Be brief.", "Headcount {{headcount}}"));
+        when(setups.find(appId, "unknown")).thenThrow(
+                new NexusException(404, "USE_CASE_NOT_FOUND", "No active setup"));
 
         CostCalculator costs = mock(CostCalculator.class);
         when(costs.calculate(anyString(), anyString(), anyInt(), anyInt()))
                 .thenReturn(new BigDecimal("0.000010"));
 
-        service = new ExecutionService(apiKeys, configs, new PromptRenderer(),
+        service = new ExecutionService(apiKeys, setups, new PromptRenderer(),
                 new ProviderRegistry(List.of(provider)), costs, logger);
     }
 

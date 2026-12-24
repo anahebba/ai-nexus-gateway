@@ -1,16 +1,14 @@
 package com.ainexus.nexusgateway.service;
 
 import com.ainexus.nexusgateway.dto.ExecuteResult;
+import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.entity.Application;
 import com.ainexus.nexusgateway.entity.ExecutionLog;
-import com.ainexus.nexusgateway.entity.PromptVersion;
-import com.ainexus.nexusgateway.entity.UseCaseConfig;
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.provider.AiRequest;
 import com.ainexus.nexusgateway.provider.AiResponse;
 import com.ainexus.nexusgateway.provider.ProviderRegistry;
 import com.ainexus.nexusgateway.provider.StopReason;
-import com.ainexus.nexusgateway.repository.UseCaseConfigRepository;
 import java.math.BigDecimal;
 import java.net.http.HttpTimeoutException;
 import java.util.Map;
@@ -21,17 +19,17 @@ import org.springframework.web.client.RestClientException;
 public class ExecutionService {
 
     private final ApiKeyService apiKeys;
-    private final UseCaseConfigRepository configs;
+    private final SetupService setups;
     private final PromptRenderer renderer;
     private final ProviderRegistry providers;
     private final CostCalculator costs;
     private final ExecutionLogger logger;
 
-    public ExecutionService(ApiKeyService apiKeys, UseCaseConfigRepository configs,
+    public ExecutionService(ApiKeyService apiKeys, SetupService setups,
                             PromptRenderer renderer, ProviderRegistry providers,
                             CostCalculator costs, ExecutionLogger logger) {
         this.apiKeys = apiKeys;
-        this.configs = configs;
+        this.setups = setups;
         this.renderer = renderer;
         this.providers = providers;
         this.costs = costs;
@@ -56,29 +54,26 @@ public class ExecutionService {
 
     private ExecuteResult run(Application app, String useCaseKey,
                               Map<String, String> inputs, ExecutionLog entry) {
-        UseCaseConfig config = configs.findActive(app.getId(), useCaseKey)
-                .orElseThrow(() -> new NexusException(404, "USE_CASE_NOT_FOUND",
-                        "No active setup for use case: " + useCaseKey));
-        PromptVersion prompt = config.getPromptVersion();
-        entry.setup(prompt.getVersion(), config.getProvider(), config.getModel());
+        UseCaseSetup setup = setups.find(app.getId(), useCaseKey);
+        entry.setup(setup.promptVersion(), setup.provider(), setup.model());
 
-        String userPrompt = renderer.render(prompt.getUserTemplate(), inputs);
-        AiResponse response = callProvider(config, prompt, userPrompt);
+        String userPrompt = renderer.render(setup.userPrompt(), inputs);
+        AiResponse response = callProvider(setup, userPrompt);
 
-        BigDecimal cost = costs.calculate(config.getProvider(), config.getModel(),
+        BigDecimal cost = costs.calculate(setup.provider(), setup.model(),
                 response.inputTokens(), response.outputTokens());
         entry.success(response.inputTokens(), response.outputTokens(), cost, response.latencyMs());
 
         return new ExecuteResult(response.text(), response.provider(), response.model(),
-                prompt.getVersion(), response.stopReason() == StopReason.MAX_TOKENS,
+                setup.promptVersion(), response.stopReason() == StopReason.MAX_TOKENS,
                 response.inputTokens(), response.outputTokens(), cost, response.latencyMs());
     }
 
-    private AiResponse callProvider(UseCaseConfig config, PromptVersion prompt, String userPrompt) {
+    private AiResponse callProvider(UseCaseSetup setup, String userPrompt) {
         try {
-            return providers.get(config.getProvider()).call(new AiRequest(
-                    config.getModel(), prompt.getSystemTemplate(),
-                    userPrompt, config.getMaxTokens()));
+            return providers.get(setup.provider()).call(new AiRequest(
+                    setup.model(), setup.systemPrompt(),
+                    userPrompt, setup.maxTokens()));
         } catch (RestClientException e) {
             if (e.getCause() instanceof HttpTimeoutException) {
                 throw new NexusException(504, "PROVIDER_TIMEOUT", "The AI provider took too long");
