@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ai-nexus
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /actuator/health/liveness
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      # sync: false means Render asks for the value, so no secret is in Git
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false

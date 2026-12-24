@@ -49,4 +49,8 @@ public class ExecutionLog {
         this.status = status;
         this.errorMessage = errorMessage;
     }
+
+    public String getStatus() { return status; }
+    public String getErrorMessage() { return errorMessage; }
+    public BigDecimal getCostUsd() { return costUsd; }
 }
