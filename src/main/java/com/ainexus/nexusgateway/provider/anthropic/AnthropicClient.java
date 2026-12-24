@@ -35,10 +35,7 @@ public class AnthropicClient {
                 .build();
     }
 
-    public AnthropicResponse send(String prompt, int maxTokens) {
-        AnthropicRequest request = new AnthropicRequest(
-                model, maxTokens, List.of(new Message("user", prompt)));
-
+    public AnthropicResponse send(AnthropicRequest request) {
         return restClient.post()
                 .uri("/v1/messages")
                 .contentType(MediaType.APPLICATION_JSON)
