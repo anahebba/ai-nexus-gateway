@@ -1,0 +1,24 @@
+package com.ainexus.nexusgateway.execution;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+public class ExecutionLogger {
+
+    private static final Logger log = LoggerFactory.getLogger(ExecutionLogger.class);
+    private final ExecutionLogRepository repository;
+
+    public ExecutionLogger(ExecutionLogRepository repository) {
+        this.repository = repository;
+    }
+
+    public void save(ExecutionLog entry) {
+        try {
+            repository.save(entry);
+        } catch (RuntimeException e) {
+            log.error("Could not save execution log", e);
+        }
+    }
+}
