@@ -1,0 +1,148 @@
+# AI Nexus
+
+[![Tests](https://github.com/anahebba/ai-nexus-gateway/actions/workflows/test.yml/badge.svg)](https://github.com/anahebba/ai-nexus-gateway/actions/workflows/test.yml)
+
+**A gateway between applications and AI providers.** An application asks for a business task by name. AI Nexus picks the prompt and model, calls the provider, and records tokens, cost and latency.
+
+**Live health check:** https://ai-nexus-cfak.onrender.com/actuator/health (free hosting, so the first request can take about a minute)
+
+## The problem
+
+When every application calls an AI provider directly, prompts and model names end up in application code, provider keys are spread around, and nobody can see the total cost. Changing one prompt means a new release.
+
+With AI Nexus, the application sends only this:
+
+```http
+POST /v1/use-cases/insights.country_pay/execute
+X-API-Key: <application key>
+
+{ "inputs": { "country": "India", "currency": "INR", "employees": "2,500",
+              "average": "1,200,000", "median": "1,100,000",
+              "minimum": "400,000", "maximum": "6,000,000" } }
+```
+
+There is no model, prompt or provider in the request. The response says what was used and what it cost:
+
+```json
+{
+  "output": "Across 2,500 active employees, the average annual salary is INR 1,200,000 ...",
+  "provider": "ANTHROPIC",
+  "model": "claude-haiku-5-5",
+  "promptVersion": 1,
+  "truncated": false,
+  "inputTokens": 130,
+  "outputTokens": 194,
+  "costUsd": 0.000110,
+  "latencyMs": 4394
+}
+```
+
+## What it does
+
+- **Changes prompts and models without a restart.** The active setup is a row in Postgres. Switching it, or undoing the switch, affects the next call.
+- **Works with more than one provider.** Claude and a local Ollama model sit behind one interface.
+- **Records every authenticated call** with tokens, cost, latency and status, including rejected and failed ones.
+- **Keeps keys safe.** Applications never see the provider key, and their own keys are stored only as SHA-256 hashes.
+- **Gives clear errors** without leaking the provider's internal details.
+
+## How a call works
+
+```mermaid
+flowchart TD
+    A[Application] --> B{API key valid?}
+    B -- no --> E1[401 INVALID_API_KEY]
+    B -- yes --> C{Active setup for this use case?}
+    C -- no --> E2[404 USE_CASE_NOT_FOUND]
+    C -- yes --> D{All prompt inputs present?}
+    D -- no --> E3[400 MISSING_INPUT]
+    D -- yes --> F[Call the provider through its adapter]
+    F -- error --> E4[502 PROVIDER_ERROR]
+    F -- timeout --> E5[504 PROVIDER_TIMEOUT]
+    F -- answer --> G[Calculate cost]
+    G --> H[Return the answer]
+```
+
+The three checks run before the provider is called, so a bad request costs nothing. After the key check, every path writes one row to `execution_log`.
+
+## Design decisions
+
+| Decision | Why | Trade-off |
+| --- | --- | --- |
+| Applications call use cases, not models | Prompts and models change in one place | A use case must be set up first |
+| Adapter per provider | A new provider is one new adapter; the core code does not change | Provider-specific features need extra thought |
+| Prompt, model and limits in one configuration row | Undoing a change restores all of them together | One more table |
+| Partial unique index on the active row | The database allows only one active setup per use case | The old row must be switched off first |
+| No transaction around the AI call | A slow provider cannot hold database connections | Reading and logging are separate steps |
+| `BigDecimal` for cost, and null when the price is unknown | No rounding surprises, and unknown is not reported as free | Reports must handle empty values |
+| Plain HTTP calls instead of an AI framework | Every field sent and received is visible | More code to maintain |
+
+## Tech
+
+Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL, Flyway, JUnit, Mockito, Docker, GitHub Actions. Hosted on Render, with the database on Neon.
+
+## Run it locally
+
+You need Java 21 and PostgreSQL. Ollama is optional.
+
+```bash
+createuser ainexus --pwprompt
+createdb -O ainexus nexus_v2
+```
+
+Create a `.env` file next to `pom.xml`. Git ignores it.
+
+```
+DB_PASSWORD=your_database_password
+ANTHROPIC_API_KEY=your_claude_api_key
+```
+
+Start the app. Flyway creates the tables.
+
+```bash
+./mvnw spring-boot:run
+```
+
+In a second terminal, load the sample data once and make a call. This uses your Claude account and costs a fraction of a cent.
+
+```bash
+psql -h localhost -U ainexus -d nexus_v2 -v ON_ERROR_STOP=1 -f dev/seed.sql
+
+curl -X POST localhost:8090/v1/use-cases/insights.narrative/execute \
+  -H "X-API-Key: nx_demo_key" -H "Content-Type: application/json" \
+  -d '{"inputs":{"headcount":"120","avgSalary":"14.2 lakh","change":"+6%"}}'
+```
+
+`nx_demo_key` exists only in this local sample data.
+
+## Tests
+
+```bash
+./mvnw test
+```
+
+A fake provider replaces the real one, so the tests make no AI calls. One test starts the full application and needs the local database. GitHub Actions runs everything on each push.
+
+## Code map
+
+| Package | Responsibility |
+| --- | --- |
+| `api` | HTTP endpoint and error responses |
+| `runtime` | Runs one call from start to finish, and fills in prompts |
+| `registry` | Applications, API keys, use cases and their setup |
+| `provider` | The provider interface, with adapters for Claude and Ollama |
+| `execution` | Cost calculation and the execution log |
+
+## First client
+
+My [employee salary management app](https://github.com/anahebba/Employee-salary-management) uses AI Nexus to explain pay statistics by country. It sends totals only, never names or individual records.
+
+## Known limits
+
+- No rate limits or budgets per application yet.
+- No automatic retry or fallback to another provider yet.
+- Higher prices for prompts over 100,000 tokens are not handled.
+- Logs show that a call succeeded, not that the answer is correct. That needs evals.
+
+## Next
+
+Usage page, then Redis (cache and rate limits), Kafka (event pipeline), circuit breakers with fallback, and guardrails.

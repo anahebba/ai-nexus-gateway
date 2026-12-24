@@ -1,0 +1,47 @@
+package com.ainexus.nexusgateway.execution;
+
+import com.ainexus.nexusgateway.execution.ExecutionLogRepository.Totals;
+import com.ainexus.nexusgateway.registry.ApiKeyService;
+import com.ainexus.nexusgateway.registry.Application;
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.stereotype.Service;
+
+@Service
+public class UsageService {
+
+    private final ApiKeyService apiKeys;
+    private final ExecutionLogRepository logs;
+
+    public UsageService(ApiKeyService apiKeys, ExecutionLogRepository logs) {
+        this.apiKeys = apiKeys;
+        this.logs = logs;
+    }
+
+    /** The app comes from the key, never from the request, so no app can ask for another's usage. */
+    public UsageReport report(String rawKey) {
+        Application app = apiKeys.authenticate(rawKey);
+        Totals totals = logs.findTotals(app.getId());
+
+        long calls = totals.getCalls();
+        long successful = totals.getSuccessful() == null ? 0 : totals.getSuccessful();
+        BigDecimal cost = totals.getCostUsd() == null ? BigDecimal.ZERO : totals.getCostUsd();
+        long latency = totals.getAverageLatencyMs() == null
+                ? 0 : Math.round(totals.getAverageLatencyMs());
+
+        List<UsageReport.Call> recent = logs
+                .findTop20ByApplicationIdOrderByCreatedAtDesc(app.getId()).stream()
+                .map(this::toCall)
+                .toList();
+
+        return new UsageReport(app.getName(), calls, successful, calls - successful,
+                cost, latency, recent);
+    }
+
+    private UsageReport.Call toCall(ExecutionLog log) {
+        return new UsageReport.Call(log.getCreatedAt(), log.getUseCaseKey(), log.getProvider(),
+                log.getModel(), log.getPromptVersion(), log.getInputTokens(),
+                log.getOutputTokens(), log.getCostUsd(), log.getLatencyMs(),
+                log.getStatus(), log.getErrorMessage());
+    }
+}

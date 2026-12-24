@@ -50,6 +50,14 @@ public class ExecutionLog {
         this.errorMessage = errorMessage;
     }
 
+    public Instant getCreatedAt() { return createdAt; }
+    public String getUseCaseKey() { return useCaseKey; }
+    public String getProvider() { return provider; }
+    public String getModel() { return model; }
+    public Integer getPromptVersion() { return promptVersion; }
+    public Integer getInputTokens() { return inputTokens; }
+    public Integer getOutputTokens() { return outputTokens; }
+    public Long getLatencyMs() { return latencyMs; }
     public String getStatus() { return status; }
     public String getErrorMessage() { return errorMessage; }
     public BigDecimal getCostUsd() { return costUsd; }

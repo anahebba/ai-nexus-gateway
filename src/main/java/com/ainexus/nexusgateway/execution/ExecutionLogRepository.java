@@ -1,6 +1,32 @@
 package com.ainexus.nexusgateway.execution;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
-public interface ExecutionLogRepository extends JpaRepository<ExecutionLog, UUID> {}
+public interface ExecutionLogRepository extends JpaRepository<ExecutionLog, UUID> {
+
+    /** The database does the adding up, so we never load every row into memory. */
+    @Query("""
+        select count(l) as calls,
+               sum(case when l.status = 'SUCCESS' then 1 else 0 end) as successful,
+               sum(l.costUsd) as costUsd,
+               avg(l.latencyMs) as averageLatencyMs
+        from ExecutionLog l
+        where l.applicationId = :applicationId
+        """)
+    Totals findTotals(UUID applicationId);
+
+    /** Uses the index on (application_id, created_at) that V1 created. */
+    List<ExecutionLog> findTop20ByApplicationIdOrderByCreatedAtDesc(UUID applicationId);
+
+    /** The sum and average are null when the app has made no calls yet. */
+    interface Totals {
+        Long getCalls();
+        Long getSuccessful();
+        BigDecimal getCostUsd();
+        Double getAverageLatencyMs();
+    }
+}
