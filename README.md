@@ -126,11 +126,13 @@ A fake provider replaces the real one, so the tests make no AI calls. One test s
 
 | Package | Responsibility |
 | --- | --- |
-| `api` | HTTP endpoint and error responses |
-| `runtime` | Runs one call from start to finish, and fills in prompts |
-| `registry` | Applications, API keys, use cases and their setup |
+| `controller` | Receives HTTP requests |
+| `service` | Runs each call, checks keys, fills in prompts, calculates cost and usage |
+| `repository` | Reads and writes the database |
+| `entity` | Database tables as Java classes |
+| `dto` | Data sent back to the caller |
+| `exception` | Errors and how they become JSON responses |
 | `provider` | The provider interface, with adapters for Claude and Ollama |
-| `execution` | Cost calculation and the execution log |
 
 ## First client
 
