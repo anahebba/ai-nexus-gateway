@@ -6,15 +6,11 @@ import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.entity.Application;
 import com.ainexus.nexusgateway.entity.ExecutionLog;
 import com.ainexus.nexusgateway.exception.NexusException;
-import com.ainexus.nexusgateway.provider.AiRequest;
 import com.ainexus.nexusgateway.provider.AiResponse;
-import com.ainexus.nexusgateway.provider.ProviderRegistry;
 import com.ainexus.nexusgateway.provider.StopReason;
 import java.math.BigDecimal;
-import java.net.http.HttpTimeoutException;
 import java.util.Map;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClientException;
 
 /**
  * Runs one AI call from start to finish. It calls each helper in the right order:
@@ -24,7 +20,7 @@ import org.springframework.web.client.RestClientException;
  * 4. fill in the prompt     PromptRenderer
  * 5. seen this before?      SavedAnswerService
  * 6. hold the money         MonthlyBudgetService
- * 7. ask the AI             ProviderRegistry and an adapter
+ * 7. ask the AI             AiProviderCaller
  * 8. pay the real cost      CostCalculator and MonthlyBudgetService
  * 9. keep the answer        SavedAnswerService
  * 10. tell Kafka            AiCallEventSender, and a reader saves the log later
@@ -37,7 +33,7 @@ public class ExecutionService {
     private final UseCaseSetupService useCaseSetups;
     private final PromptRenderer renderer;
     private final SavedAnswerService savedAnswers;
-    private final ProviderRegistry providers;
+    private final AiProviderCaller aiProvider;
     private final CostCalculator costs;
     private final MonthlyBudgetService budgets;
     private final AiCallEventSender events;
@@ -45,14 +41,14 @@ public class ExecutionService {
     public ExecutionService(ApiKeyService apiKeys, RateLimiter rateLimiter,
                             UseCaseSetupService useCaseSetups, PromptRenderer renderer,
                             SavedAnswerService savedAnswers,
-                            ProviderRegistry providers, CostCalculator costs,
+                            AiProviderCaller aiProvider, CostCalculator costs,
                             MonthlyBudgetService budgets, AiCallEventSender events) {
         this.apiKeys = apiKeys;
         this.rateLimiter = rateLimiter;
         this.useCaseSetups = useCaseSetups;
         this.renderer = renderer;
         this.savedAnswers = savedAnswers;
-        this.providers = providers;
+        this.aiProvider = aiProvider;
         this.costs = costs;
         this.budgets = budgets;
         this.events = events;
@@ -105,7 +101,7 @@ public class ExecutionService {
         // 7. The slow part, and the part that costs money
         AiResponse response;
         try {
-            response = callProvider(setup, userPrompt);
+            response = aiProvider.ask(setup, userPrompt);
         } catch (RuntimeException e) {
             budgets.giveBack(reservation);
             throw e;
@@ -126,20 +122,5 @@ public class ExecutionService {
         return new ExecuteResult(response.text(), response.provider(), response.model(),
                 setup.promptVersion(), response.stopReason() == StopReason.MAX_TOKENS,
                 response.inputTokens(), response.outputTokens(), cost, response.latencyMs());
-    }
-
-    private AiResponse callProvider(UseCaseSetup setup, String userPrompt) {
-        try {
-            // Pick the adapter by its name, for example ANTHROPIC, and let it make the call
-            return providers.get(setup.provider()).call(new AiRequest(
-                    setup.model(), setup.systemPrompt(),
-                    userPrompt, setup.maxTokens()));
-        } catch (RestClientException e) {
-            if (e.getCause() instanceof HttpTimeoutException) {
-                throw new NexusException(504, "PROVIDER_TIMEOUT", "The AI provider took too long");
-            }
-            // Send our own message, because the provider's error could show private details
-            throw new NexusException(502, "PROVIDER_ERROR", "The AI provider returned an error");
-        }
     }
 }

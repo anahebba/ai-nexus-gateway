@@ -89,7 +89,7 @@ class ExecutionServiceTest {
 
         service = new ExecutionService(apiKeys, rateLimiter, useCaseSetups, new PromptRenderer(),
                 savedAnswers,
-                new ProviderRegistry(List.of(provider)), costs, budgets, events);
+                new AiProviderCaller(new ProviderRegistry(List.of(provider)), 0), costs, budgets, events);
     }
 
     @Test
