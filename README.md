@@ -41,6 +41,9 @@ There is no model, prompt or provider in the request. The response says what was
 
 - **Changes prompts and models without a restart.** The active setup is a row in Postgres. Switching it, or undoing the switch, affects the next call.
 - **Works with more than one provider.** Claude and a local Ollama model sit behind one interface.
+- **Tries again when a problem may pass.** A busy provider or a broken connection gets up to 3 tries, with growing waits and a small random part.
+- **Asks a backup model when the main one fails.** The backup is set for each use case, so a job that needs exact answers can go without one.
+- **Stops asking a provider that is down.** After 5 failed calls in a row, a circuit breaker opens for 30 seconds. Then one call checks the provider, while the others use the backup.
 - **Records every authenticated call** with tokens, cost, latency and status, including rejected and failed ones.
 - **Keeps keys safe.** Applications never see the provider key, and their own keys are stored only as SHA-256 hashes.
 - **Limits how fast each application can call.** 10 quick calls, then 1 new call every 6 seconds. The count is kept in Redis, so several copies of the gateway can share it.
@@ -68,14 +71,19 @@ flowchart TD
     S -- yes --> H
     S -- no --> M{Enough budget left?}
     M -- no --> E7[402 BUDGET_USED_UP]
-    M -- yes --> F[Call the provider through its adapter]
-    F -- error --> E4[502 PROVIDER_ERROR]
-    F -- timeout --> E5[504 PROVIDER_TIMEOUT]
-    F -- answer --> G[Calculate cost and save the answer]
+    M -- yes --> O{Circuit breaker lets the call through?}
+    O -- yes --> F[Ask the main provider, up to 3 tries]
+    O -- no --> P{Backup set for this use case?}
+    F -- still failing --> P
+    P -- yes --> Q[Ask the backup once]
+    P -- no --> E4[502 PROVIDER_ERROR, 503 PROVIDER_DOWN or 504 PROVIDER_TIMEOUT]
+    Q -- error --> E4
+    F -- answer --> G[Calculate cost, and save the answer if it is from the main provider]
+    Q -- answer --> G
     G --> H[Return the answer]
 ```
 
-All these checks run before the provider is called, so a stopped call costs nothing. After the key check, every path sends one event.
+The checks up to the budget run before any provider is called, so a stopped call costs nothing. After the key check, every path sends one event.
 
 ```mermaid
 flowchart LR
@@ -101,7 +109,13 @@ An event carries tokens, cost and status, but never the prompt, the answer or a 
 | Rate limit in a Lua script inside Redis | Two calls cannot use the same last call | A second language in the project |
 | Hold the highest possible cost before each call | Calls that arrive together cannot overspend | A call can be stopped when the budget is almost used up |
 | Saved answers are found by a hash of the full question | A changed number or prompt gives a new hash, so an old answer is never used | Similar questions in other words are not matched |
-| Calls continue when Redis is down | A helper should not stop the service | No rate limit or budget during that time |
+| Calls continue when Redis is down | A helper should not stop the service | No rate limit, budget or circuit breaker during that time |
+| Retry 429, server errors and broken connections, but not a wrong key or a timeout | A wrong key never works, and after a timeout the caller has waited long enough | Some calls that might have worked are given up |
+| Backup set for each use case | A simpler summary is fine, but a wrong search filter shows the wrong people | Use cases without a backup return an error |
+| Backup answers are not saved | Callers get the main model again as soon as it is back | The same question asks the backup again |
+| 20 seconds for Claude, 40 for the backup | Both fit into the 70 seconds that the client waits | A very slow answer is cut off |
+| Circuit breaker state in Redis, not in memory | One copy learns that a provider is down, and all copies know it | One more read for each call |
+| `SET NX` picks the one call that tests the provider | Other callers do not wait for a provider that may still be down | That one caller can wait longer |
 | Log and totals through Kafka | The caller gets the answer first, and a new report is only a new reader | The usage page can be a moment behind |
 | One id per call, used in the event and as the primary key | Kafka can deliver an event twice, and there is still one row | One extra read per saved row |
 | Counted ids and totals change in one transaction | A repeated event is not added twice | The list of ids needs cleaning up later |
@@ -181,12 +195,24 @@ I started the gateway without its Kafka readers, made 10 calls, and then started
 
 All 10 calls were answered, and each one was saved exactly once.
 
+### Trying failures without cost
+
+`dev/pretend-claude.py` is a small local server that acts like Claude and fails on request.
+
+```bash
+python3 dev/pretend-claude.py
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--nexus.anthropic.base-url=http://localhost:9999 --nexus.anthropic.api-key=not-a-real-key"
+curl localhost:9999/mode/busy
+```
+
+The modes are `ok`, `busy`, `busy-twice`, `wrong-key` and `silent`. To use Ollama as the backup for a use case, set `backup_provider` and `backup_model` in its `use_case_config` row.
+
 ## Code map
 
 | Package | Responsibility |
 | --- | --- |
 | `controller` | Receives HTTP requests |
-| `service` | Runs each call: key, rate limit, setup, prompt, saved answers, budget, cost and usage |
+| `service` | Runs each call: key, rate limit, setup, prompt, saved answers, budget, retries, backup, circuit breaker, cost and usage |
 | `repository` | Reads and writes the database |
 | `entity` | Database tables as Java classes |
 | `dto` | Data sent back to the caller |
@@ -207,10 +233,13 @@ My [employee salary management app](https://github.com/anahebba/Employee-salary-
 - The online version runs without Kafka. It saves the log directly, and has no hourly totals.
 - If Kafka and Postgres are both down, a log row is lost.
 - The audit log records what changed and when, but not who, because there is one admin key. Changes made directly in the database are not recorded.
-- No automatic retry or fallback to another provider yet.
+- The backup has no circuit breaker of its own, and one that costs more than the main model would need its own budget check.
+- If the connection breaks after the provider has done the work, a retry can be paid for twice.
+- The `retry-after` header is not read.
+- The online version has no backup, because Ollama runs only on my laptop.
 - Higher prices for prompts over 100,000 tokens are not handled.
 - Logs show that a call succeeded, not that the answer is correct. That needs evals.
 
 ## Next
 
-Circuit breakers with fallback to another provider, a React admin console, and guardrails.
+A React admin console, and guardrails.
