@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ainexus.nexusgateway.config.SecurityConfig;
 import com.ainexus.nexusgateway.dto.ExecuteResult;
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.service.ExecutionService;
@@ -13,12 +14,14 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Starts only the web layer: no database and no AI provider. */
 @WebMvcTest(ExecuteController.class)
+@Import(SecurityConfig.class)
 class ExecuteControllerTest {
 
     private static final String URL = "/v1/use-cases/insights.narrative/execute";

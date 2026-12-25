@@ -1,0 +1,31 @@
+package com.ainexus.nexusgateway.entity;
+
+import jakarta.persistence.*;
+import java.util.UUID;
+
+/** One row of the console_user table: a person who may log in to the console. */
+@Entity
+@Table(name = "console_user")
+public class ConsoleUser {
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+    private String email;
+    private String passwordHash;
+    private String role;
+    @Column(name = "is_active")
+    private boolean active = true;
+
+    protected ConsoleUser() {}
+
+    public ConsoleUser(String email, String passwordHash, String role) {
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.role = role;
+    }
+
+    public String getEmail() { return email; }
+    public String getPasswordHash() { return passwordHash; }
+    public String getRole() { return role; }
+    public boolean isActive() { return active; }
+}
