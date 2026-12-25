@@ -1,5 +1,6 @@
 package com.ainexus.nexusgateway.service;
 
+import com.ainexus.nexusgateway.dto.BudgetReservation;
 import com.ainexus.nexusgateway.dto.ExecuteResult;
 import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.entity.Application;
@@ -21,9 +22,10 @@ import org.springframework.web.client.RestClientException;
  * 2. check the rate limit   RateLimiter
  * 3. find the setup         UseCaseSetupService
  * 4. fill in the prompt     PromptRenderer
- * 5. ask the AI             ProviderRegistry and an adapter
- * 6. calculate the cost     CostCalculator
- * 7. save the log           ExecutionLogger
+ * 5. hold the money         MonthlyBudgetService
+ * 6. ask the AI             ProviderRegistry and an adapter
+ * 7. pay the real cost      CostCalculator and MonthlyBudgetService
+ * 8. save the log           ExecutionLogger
  */
 @Service
 public class ExecutionService {
@@ -34,18 +36,20 @@ public class ExecutionService {
     private final PromptRenderer renderer;
     private final ProviderRegistry providers;
     private final CostCalculator costs;
+    private final MonthlyBudgetService budgets;
     private final ExecutionLogger logger;
 
     public ExecutionService(ApiKeyService apiKeys, RateLimiter rateLimiter,
                             UseCaseSetupService useCaseSetups, PromptRenderer renderer,
                             ProviderRegistry providers, CostCalculator costs,
-                            ExecutionLogger logger) {
+                            MonthlyBudgetService budgets, ExecutionLogger logger) {
         this.apiKeys = apiKeys;
         this.rateLimiter = rateLimiter;
         this.useCaseSetups = useCaseSetups;
         this.renderer = renderer;
         this.providers = providers;
         this.costs = costs;
+        this.budgets = budgets;
         this.logger = logger;
     }
 
@@ -80,11 +84,23 @@ public class ExecutionService {
 
         // 4. Put the inputs into the prompt
         String userPrompt = renderer.render(setup.userPrompt(), inputs);
-        // 5. The slow part, and the part that costs money
-        AiResponse response = callProvider(setup, userPrompt);
 
+        // 5. Hold the most this call can cost, or stop here when the budget is used up
+        BudgetReservation reservation = budgets.reserve(app, costs.calculateHighest(setup, userPrompt));
+
+        // 6. The slow part, and the part that costs money
+        AiResponse response;
+        try {
+            response = callProvider(setup, userPrompt);
+        } catch (RuntimeException e) {
+            budgets.giveBack(reservation);
+            throw e;
+        }
+
+        // 7. Now we know the real cost
         BigDecimal cost = costs.calculate(setup.provider(), setup.model(),
                 response.inputTokens(), response.outputTokens());
+        budgets.replaceWithRealCost(reservation, cost);
         entry.success(response.inputTokens(), response.outputTokens(), cost, response.latencyMs());
 
         // MAX_TOKENS means the answer hit the limit and may be cut off

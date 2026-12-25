@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.entity.ModelPrice;
 import com.ainexus.nexusgateway.repository.ModelPriceRepository;
 import java.math.BigDecimal;
@@ -30,6 +31,18 @@ class CostCalculatorTest {
 
         // Same numbers as the first real call in the execution log
         assertThat(cost).isEqualByComparingTo("0.000222");
+    }
+
+    @Test
+    void highestCostUsesTheWholePromptAndTheLongestAnswer() {
+        ModelPrice price = mock(ModelPrice.class);
+        when(price.getInputPer1k()).thenReturn(new BigDecimal("0.0001"));
+        when(price.getOutputPer1k()).thenReturn(new BigDecimal("0.0005"));
+        givenPrice(Optional.of(price));
+        UseCaseSetup setup = new UseCaseSetup("ANTHROPIC", "claude-haiku-5-5", 1500, 1, "0123456789", "");
+
+        // 10 + 90 characters in, 1,500 tokens out
+        assertThat(calculator.calculateHighest(setup, "x".repeat(90))).isEqualByComparingTo("0.000760");
     }
 
     @Test

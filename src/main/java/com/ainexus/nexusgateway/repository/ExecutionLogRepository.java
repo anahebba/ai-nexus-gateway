@@ -2,6 +2,7 @@ package com.ainexus.nexusgateway.repository;
 
 import com.ainexus.nexusgateway.entity.ExecutionLog;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,6 +21,13 @@ public interface ExecutionLogRepository extends JpaRepository<ExecutionLog, UUID
         where l.applicationId = :applicationId
         """)
     Totals findTotals(UUID applicationId);
+
+    /** What an app has spent since a moment in time. Null when it has spent nothing. */
+    @Query("""
+        select sum(l.costUsd) from ExecutionLog l
+        where l.applicationId = :applicationId and l.createdAt >= :since
+        """)
+    BigDecimal findCostSince(UUID applicationId, Instant since);
 
     /** Uses the index on (application_id, created_at) that V1 created. */
     List<ExecutionLog> findTop20ByApplicationIdOrderByCreatedAtDesc(UUID applicationId);

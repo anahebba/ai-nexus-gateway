@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ainexus.nexusgateway.dto.BudgetReservation;
 import com.ainexus.nexusgateway.dto.ExecuteResult;
 import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.entity.Application;
@@ -53,11 +54,13 @@ class ExecutionServiceTest {
         }
     }
 
+    private static final BudgetReservation RESERVATION = new BudgetReservation("spent", 500);
     private static final Map<String, String> INPUTS = Map.of("headcount", "120");
 
     private final FakeProvider provider = new FakeProvider();
     private final UseCaseSetupService useCaseSetups = mock(UseCaseSetupService.class);
     private final RateLimiter rateLimiter = mock(RateLimiter.class);
+    private final MonthlyBudgetService budgets = mock(MonthlyBudgetService.class);
     private final ExecutionLogger logger = mock(ExecutionLogger.class);
     private ExecutionService service;
 
@@ -78,8 +81,10 @@ class ExecutionServiceTest {
         when(costs.calculate(anyString(), anyString(), anyInt(), anyInt()))
                 .thenReturn(new BigDecimal("0.000010"));
 
+        when(budgets.reserve(any(), any())).thenReturn(RESERVATION);
+
         service = new ExecutionService(apiKeys, rateLimiter, useCaseSetups, new PromptRenderer(),
-                new ProviderRegistry(List.of(provider)), costs, logger);
+                new ProviderRegistry(List.of(provider)), costs, budgets, logger);
     }
 
     @Test
@@ -93,6 +98,22 @@ class ExecutionServiceTest {
         assertThat(provider.lastRequest.maxTokens()).isEqualTo(200);
         assertThat(savedLog().getStatus()).isEqualTo("SUCCESS");
         assertThat(savedLog().getCostUsd()).isEqualByComparingTo("0.000010");
+    }
+
+    @Test
+    void replacesTheHeldMoneyWithTheRealCost() {
+        service.execute("key", "insights", INPUTS);
+
+        verify(budgets).replaceWithRealCost(RESERVATION, new BigDecimal("0.000010"));
+    }
+
+    @Test
+    void givesTheHeldMoneyBackWhenTheProviderFails() {
+        provider.failure = new RestClientException("down");
+
+        failingCall("insights", INPUTS);
+
+        verify(budgets).giveBack(RESERVATION);
     }
 
     @Test
