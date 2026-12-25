@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ainexus.nexusgateway.dto.AiCallEvent;
@@ -15,6 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Tests turning one Kafka message into one row. */
@@ -44,5 +46,17 @@ class SaveToExecutionLogReaderTest {
 
         assertThatThrownBy(() -> reader.saveOneCall(message))
                 .isInstanceOf(DataAccessResourceFailureException.class);
+    }
+
+    @Test
+    void refusesAMessageThatIsNotJson() {
+        assertThatThrownBy(() -> reader.saveOneCall("hello")).isInstanceOf(JacksonException.class);
+        verifyNoInteractions(executionLogs);
+    }
+
+    @Test
+    void refusesAnEventWithoutAnId() {
+        assertThatThrownBy(() -> reader.saveOneCall("{}")).hasMessage("The event has no id");
+        verifyNoInteractions(executionLogs);
     }
 }
