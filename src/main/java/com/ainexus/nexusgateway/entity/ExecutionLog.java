@@ -13,9 +13,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "execution_log")
 public class ExecutionLog {
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+    // Made once per call. The Kafka event carries the same id, so a repeated event cannot add a second row
+    @Id private UUID id;
     private UUID applicationId;
     private String useCaseKey;
     private Integer promptVersion;
@@ -33,12 +32,14 @@ public class ExecutionLog {
 
     // 1. The key was accepted: we know the app and the use case
     public ExecutionLog(UUID applicationId, String useCaseKey) {
+        this.id = UUID.randomUUID();
         this.applicationId = applicationId;
         this.useCaseKey = useCaseKey;
     }
 
     // The same call, made again from its Kafka event
     public ExecutionLog(AiCallEvent event) {
+        this.id = event.eventId();
         this.applicationId = event.applicationId();
         this.useCaseKey = event.useCaseKey();
         this.promptVersion = event.promptVersion();
@@ -75,6 +76,7 @@ public class ExecutionLog {
         this.errorMessage = errorMessage;
     }
 
+    public UUID getId() { return id; }
     public UUID getApplicationId() { return applicationId; }
     public Instant getCreatedAt() { return createdAt; }
     public String getUseCaseKey() { return useCaseKey; }

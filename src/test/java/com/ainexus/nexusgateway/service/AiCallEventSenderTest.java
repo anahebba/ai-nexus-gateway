@@ -47,7 +47,7 @@ class AiCallEventSenderTest {
         ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
         verify(kafka).send(eq("ai-call-events"), eq(appId.toString()), message.capture());
         AiCallEvent event = json.readValue(message.getValue(), AiCallEvent.class);
-        assertThat(event.eventId()).isNotNull();
+        assertThat(event.eventId()).isEqualTo(call.getId());
         assertThat(event.useCaseKey()).isEqualTo("insights.country_pay");
         assertThat(event.status()).isEqualTo("SUCCESS");
         assertThat(event.costUsd()).isEqualByComparingTo("0.000260");

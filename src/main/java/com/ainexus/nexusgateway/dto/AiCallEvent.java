@@ -12,7 +12,7 @@ public record AiCallEvent(UUID eventId, UUID applicationId, String useCaseKey,
                           Long latencyMs, String status, String errorMessage, Instant createdAt) {
 
     public static AiCallEvent from(ExecutionLog call) {
-        return new AiCallEvent(UUID.randomUUID(), call.getApplicationId(), call.getUseCaseKey(),
+        return new AiCallEvent(call.getId(), call.getApplicationId(), call.getUseCaseKey(),
                 call.getPromptVersion(), call.getProvider(), call.getModel(),
                 call.getInputTokens(), call.getOutputTokens(), call.getCostUsd(),
                 call.getLatencyMs(), call.getStatus(), call.getErrorMessage(), call.getCreatedAt());
