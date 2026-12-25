@@ -1,7 +1,10 @@
 package com.ainexus.nexusgateway.controller;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ainexus.nexusgateway.config.SecurityConfig;
+import com.ainexus.nexusgateway.service.LoginGuard;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,9 +39,12 @@ class ConsoleLoginTest {
     private PasswordEncoder passwordEncoder;
     @MockitoBean
     private UserDetailsService users;
+    @MockitoBean
+    private LoginGuard loginGuard;
 
     @BeforeEach
     void setUp() {
+        when(loginGuard.mayTry(any())).thenReturn(true);
         when(users.loadUserByUsername(anyString())).thenThrow(new UsernameNotFoundException("No such user"));
         doAnswer(call -> User.withUsername("ananya@example.com")
                         .password(passwordEncoder.encode("a-long-password")).roles("ADMIN").build())
@@ -67,6 +74,16 @@ class ConsoleLoginTest {
                 .andExpect(jsonPath("$.message").value("Email or password is wrong"));
         logIn("stranger@example.com", "wrong").andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Email or password is wrong"));
+    }
+
+    @Test
+    void doesNotCheckThePasswordAfterTooManyTries() throws Exception {
+        when(loginGuard.mayTry(any())).thenReturn(false);
+
+        logIn("ananya@example.com", "a-long-password").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_TRIES"));
+
+        verify(users, never()).loadUserByUsername(anyString());
     }
 
     @Test
