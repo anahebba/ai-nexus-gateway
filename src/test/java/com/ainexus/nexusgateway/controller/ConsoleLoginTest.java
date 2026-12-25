@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ainexus.nexusgateway.config.SecurityConfig;
+import com.ainexus.nexusgateway.entity.ConsoleUser;
+import com.ainexus.nexusgateway.service.ConsoleAccess;
 import com.ainexus.nexusgateway.service.LoginGuard;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,10 +43,14 @@ class ConsoleLoginTest {
     private UserDetailsService users;
     @MockitoBean
     private LoginGuard loginGuard;
+    @MockitoBean
+    private ConsoleAccess access;
 
     @BeforeEach
     void setUp() {
         when(loginGuard.mayTry(any())).thenReturn(true);
+        when(access.activePerson("ananya@example.com"))
+                .thenReturn(new ConsoleUser("ananya@example.com", "hash", "ADMIN"));
         when(users.loadUserByUsername(anyString())).thenThrow(new UsernameNotFoundException("No such user"));
         doAnswer(call -> User.withUsername("ananya@example.com")
                         .password(passwordEncoder.encode("a-long-password")).roles("ADMIN").build())

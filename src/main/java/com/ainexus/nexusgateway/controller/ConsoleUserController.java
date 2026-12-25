@@ -1,7 +1,8 @@
 package com.ainexus.nexusgateway.controller;
 
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import com.ainexus.nexusgateway.entity.ConsoleUser;
+import com.ainexus.nexusgateway.service.ConsoleAccess;
+import java.security.Principal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -11,10 +12,15 @@ public class ConsoleUserController {
 
     public record LoggedInUser(String email, String role) {}
 
+    private final ConsoleAccess access;
+
+    public ConsoleUserController(ConsoleAccess access) {
+        this.access = access;
+    }
+
     @GetMapping("/v1/console/me")
-    public LoggedInUser me(@AuthenticationPrincipal UserDetails person) {
-        // Spring Security writes the role as ROLE_ADMIN
-        String role = person.getAuthorities().iterator().next().getAuthority().replaceFirst("^ROLE_", "");
-        return new LoggedInUser(person.getUsername(), role);
+    public LoggedInUser me(Principal loggedIn) {
+        ConsoleUser person = access.activePerson(loggedIn.getName());
+        return new LoggedInUser(person.getEmail(), person.getRole());
     }
 }

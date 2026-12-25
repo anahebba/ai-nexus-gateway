@@ -24,8 +24,12 @@ public class ConsoleUser {
         this.role = role;
     }
 
+    public void switchOff() { active = false; }
+
+    public UUID getId() { return id; }
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public String getRole() { return role; }
+    public boolean isAdmin() { return "ADMIN".equals(role); }
     public boolean isActive() { return active; }
 }

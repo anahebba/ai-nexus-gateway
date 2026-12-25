@@ -14,15 +14,22 @@ public class AuditEventRepository {
         this.database = database;
     }
 
-    /** Call this inside the same transaction as the change itself. oldValue is null when there was none. */
+    /** For changes made with the admin key, where we do not know the person. */
     public void save(String action, String applicationName, String changedItem,
                      String oldValue, String newValue) {
+        save(null, action, applicationName, changedItem, oldValue, newValue);
+    }
+
+    /** Call this inside the same transaction as the change itself. oldValue is null when there was none. */
+    public void save(String changedBy, String action, String applicationName, String changedItem,
+                     String oldValue, String newValue) {
         database.sql("""
-                INSERT INTO audit_event (action, application_name, changed_item, old_value, new_value)
-                VALUES (:action, :applicationName, :changedItem, :oldValue, :newValue)
+                INSERT INTO audit_event (changed_by, action, application_name, changed_item, old_value, new_value)
+                VALUES (:changedBy, :action, :applicationName, :changedItem, :oldValue, :newValue)
                 """)
+                .param("changedBy", changedBy, Types.VARCHAR)
                 .param("action", action)
-                .param("applicationName", applicationName)
+                .param("applicationName", applicationName, Types.VARCHAR)
                 .param("changedItem", changedItem)
                 .param("oldValue", oldValue, Types.VARCHAR)
                 .param("newValue", newValue)

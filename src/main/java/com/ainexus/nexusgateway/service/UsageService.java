@@ -23,7 +23,11 @@ public class UsageService {
 
     /** The app comes from the key, never from the request, so no app can ask for another's usage. */
     public UsageReport report(String rawKey) {
-        Application app = apiKeys.authenticate(rawKey);
+        return reportFor(apiKeys.authenticate(rawKey));
+    }
+
+    /** For the console. Check first that this person may see the app. */
+    public UsageReport reportFor(Application app) {
         Totals totals = logs.findTotals(app.getId());
 
         // An app with no calls gets null for the sums, so we use 0 instead
