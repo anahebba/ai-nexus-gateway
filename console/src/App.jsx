@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { whoAmI } from './api/consoleApi'
+import HomePage from './HomePage'
 import LoginPage from './LoginPage'
 
 export default function App() {
@@ -8,5 +9,5 @@ export default function App() {
   if (isPending) return <p>Loading...</p>
   if (isError) return <p>Nexus does not answer. Is it running?</p>
   if (!person) return <LoginPage />
-  return <p>Hello {person.email}, you are {person.role}</p>
+  return <HomePage person={person} />
 }

@@ -19,3 +19,17 @@ export function logIn(email, password) {
 export function logOut() {
   return api.post('/logout')
 }
+
+export async function myApps() {
+  return (await api.get('/apps')).data
+}
+
+export async function appUsage(appName) {
+  return (await api.get(`/apps/${encodeURIComponent(appName)}/usage`)).data
+}
+
+// Nobody is logged in any more, so the next person must not see the old numbers
+export function forgetPerson(queryClient) {
+  queryClient.setQueryData(['me'], null)
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
+}
