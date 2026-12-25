@@ -25,10 +25,7 @@ public class SaveToExecutionLogReader {
     // No try and catch here: KafkaRetryConfig decides whether to try again or put the event aside
     @KafkaListener(topics = KafkaTopicConfig.AI_CALL_EVENTS, groupId = "save-to-execution-log")
     public void saveOneCall(String message) {
-        AiCallEvent event = json.readValue(message, AiCallEvent.class);
-        if (event == null || event.eventId() == null) {
-            throw new IllegalArgumentException("The event has no id");
-        }
+        AiCallEvent event = AiCallEvent.fromJson(message, json);
         executionLogs.save(new ExecutionLog(event));
     }
 }

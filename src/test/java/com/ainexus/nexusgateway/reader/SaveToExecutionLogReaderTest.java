@@ -56,7 +56,7 @@ class SaveToExecutionLogReaderTest {
 
     @Test
     void refusesAnEventWithoutAnId() {
-        assertThatThrownBy(() -> reader.saveOneCall("{}")).hasMessage("The event has no id");
+        assertThatThrownBy(() -> reader.saveOneCall("{}")).hasMessage("The event has no id or no time");
         verifyNoInteractions(executionLogs);
     }
 }
