@@ -7,6 +7,7 @@ import com.ainexus.nexusgateway.provider.AiRequest;
 import com.ainexus.nexusgateway.provider.AiResponse;
 import com.ainexus.nexusgateway.provider.ProviderAdapter;
 import com.ainexus.nexusgateway.provider.ProviderRegistry;
+import com.ainexus.nexusgateway.service.ProviderCircuitBreaker.Decision;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
@@ -20,7 +21,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Asks the main AI, tries again when the problem may pass, and then asks the backup if there is one.
- * When the circuit breaker is open, it goes straight to the backup.
+ * The circuit breaker decides whether the main AI is asked at all.
  */
 @Service
 public class AiProviderCaller {
@@ -43,12 +44,15 @@ public class AiProviderCaller {
 
     public AiAnswer ask(UseCaseSetup setup, String userPrompt) {
         String provider = setup.provider();
-        if (circuitBreaker.isOpen(provider)) {
+        Decision decision = circuitBreaker.mayAsk(provider);
+        if (decision == Decision.DO_NOT_ASK) {
             return askBackup(setup, userPrompt, new NexusException(503, "PROVIDER_DOWN",
                     "The AI provider is down. Please try again in a minute"));
         }
+        // A test call is tried only once, so that this caller does not wait long
+        int maxTries = decision == Decision.ASK_AS_TEST ? 1 : MAX_TRIES;
         try {
-            AiResponse response = askUpTo(MAX_TRIES, provider, setup.model(), setup, userPrompt);
+            AiResponse response = askUpTo(maxTries, provider, setup.model(), setup, userPrompt);
             circuitBreaker.recordSuccess(provider);
             return new AiAnswer(response, provider, setup.model(), false);
         } catch (RestClientException e) {

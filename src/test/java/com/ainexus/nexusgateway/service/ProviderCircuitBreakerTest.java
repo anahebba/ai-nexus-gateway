@@ -3,19 +3,22 @@ package com.ainexus.nexusgateway.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ainexus.nexusgateway.service.ProviderCircuitBreaker.Decision;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
-/** Tests when the breaker opens. Redis is a pretend one here. */
+/** Tests when the breaker opens, and how it closes again. Redis is a pretend one here. */
 class ProviderCircuitBreakerTest {
 
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
@@ -47,10 +50,12 @@ class ProviderCircuitBreakerTest {
     }
 
     @Test
-    void oneSuccessStartsTheCountAgain() {
+    void oneSuccessClosesItAndStartsTheCountAgain() {
         breaker.recordSuccess("CLAUDE");
 
         verify(redis).delete("circuit:CLAUDE:failures");
+        verify(redis).delete(List.of(
+                "circuit:CLAUDE:open", "circuit:CLAUDE:was-down", "circuit:CLAUDE:test"));
     }
 
     @Test
@@ -60,6 +65,32 @@ class ProviderCircuitBreakerTest {
 
         breaker.recordFailure("CLAUDE");
 
-        assertThat(breaker.isOpen("CLAUDE")).isFalse();
+        assertThat(breaker.mayAsk("CLAUDE")).isEqualTo(Decision.ASK);
+    }
+
+    @Test
+    void nobodyAsksWhileItIsOpen() {
+        when(redis.hasKey("circuit:CLAUDE:open")).thenReturn(true);
+
+        assertThat(breaker.mayAsk("CLAUDE")).isEqualTo(Decision.DO_NOT_ASK);
+    }
+
+    @Test
+    void onlyTheFirstCallTestsWhenItIsHalfOpen() {
+        when(redis.hasKey("circuit:CLAUDE:was-down")).thenReturn(true);
+        when(values.setIfAbsent(eq("circuit:CLAUDE:test"), anyString(), any(Duration.class)))
+                .thenReturn(true, false);
+
+        assertThat(breaker.mayAsk("CLAUDE")).isEqualTo(Decision.ASK_AS_TEST);
+        assertThat(breaker.mayAsk("CLAUDE")).isEqualTo(Decision.DO_NOT_ASK);
+    }
+
+    @Test
+    void oneFailedTestOpensItAgain() {
+        when(redis.hasKey("circuit:CLAUDE:was-down")).thenReturn(true);
+
+        breaker.recordFailure("CLAUDE");
+
+        verify(values).set("circuit:CLAUDE:open", "yes", Duration.ofSeconds(30));
     }
 }

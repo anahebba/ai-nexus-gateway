@@ -15,6 +15,7 @@ import com.ainexus.nexusgateway.provider.AiResponse;
 import com.ainexus.nexusgateway.provider.ProviderAdapter;
 import com.ainexus.nexusgateway.provider.ProviderRegistry;
 import com.ainexus.nexusgateway.provider.StopReason;
+import com.ainexus.nexusgateway.service.ProviderCircuitBreaker.Decision;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import java.util.ArrayDeque;
@@ -108,7 +109,7 @@ class AiProviderCallerTest {
 
     @Test
     void goesStraightToTheBackupWhenTheBreakerIsOpen() {
-        when(circuitBreaker.isOpen("FAKE")).thenReturn(true);
+        when(circuitBreaker.mayAsk("FAKE")).thenReturn(Decision.DO_NOT_ASK);
 
         assertThat(caller.ask(WITH_BACKUP, "Hello").fromBackup()).isTrue();
         assertThat(calls).isZero();
@@ -116,11 +117,20 @@ class AiProviderCallerTest {
 
     @Test
     void saysAtOnceThatTheProviderIsDownWhenThereIsNoBackup() {
-        when(circuitBreaker.isOpen("FAKE")).thenReturn(true);
+        when(circuitBreaker.mayAsk("FAKE")).thenReturn(Decision.DO_NOT_ASK);
 
         assertThatThrownBy(() -> caller.ask(SETUP, "Hello"))
                 .hasMessage("The AI provider is down. Please try again in a minute");
         assertThat(calls).isZero();
+    }
+
+    @Test
+    void aTestCallIsTriedOnlyOnce() {
+        when(circuitBreaker.mayAsk("FAKE")).thenReturn(Decision.ASK_AS_TEST);
+        failures.addAll(List.of(status(529), status(529), status(529)));
+
+        assertThat(caller.ask(WITH_BACKUP, "Hello").fromBackup()).isTrue();
+        assertThat(calls).isEqualTo(1);
     }
 
     @Test
