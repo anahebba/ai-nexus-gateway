@@ -7,7 +7,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ainexus.nexusgateway.dto.BudgetReservation;
@@ -60,6 +62,7 @@ class ExecutionServiceTest {
     private final FakeProvider provider = new FakeProvider();
     private final UseCaseSetupService useCaseSetups = mock(UseCaseSetupService.class);
     private final RateLimiter rateLimiter = mock(RateLimiter.class);
+    private final SavedAnswerService savedAnswers = mock(SavedAnswerService.class);
     private final MonthlyBudgetService budgets = mock(MonthlyBudgetService.class);
     private final ExecutionLogger logger = mock(ExecutionLogger.class);
     private ExecutionService service;
@@ -81,9 +84,11 @@ class ExecutionServiceTest {
         when(costs.calculate(anyString(), anyString(), anyInt(), anyInt()))
                 .thenReturn(new BigDecimal("0.000010"));
 
+        when(savedAnswers.redisKeyFor(any(), any(), anyString())).thenReturn("saved-key");
         when(budgets.reserve(any(), any())).thenReturn(RESERVATION);
 
         service = new ExecutionService(apiKeys, rateLimiter, useCaseSetups, new PromptRenderer(),
+                savedAnswers,
                 new ProviderRegistry(List.of(provider)), costs, budgets, logger);
     }
 
@@ -98,6 +103,26 @@ class ExecutionServiceTest {
         assertThat(provider.lastRequest.maxTokens()).isEqualTo(200);
         assertThat(savedLog().getStatus()).isEqualTo("SUCCESS");
         assertThat(savedLog().getCostUsd()).isEqualByComparingTo("0.000010");
+    }
+
+    @Test
+    void givesASavedAnswerWithoutAskingTheAiOrUsingTheBudget() {
+        when(savedAnswers.find("saved-key")).thenReturn("A saved summary");
+
+        ExecuteResult result = service.execute("key", "insights", INPUTS);
+
+        assertThat(result.output()).isEqualTo("A saved summary");
+        assertThat(result.costUsd()).isEqualByComparingTo("0");
+        assertThat(provider.lastRequest).isNull();
+        verifyNoInteractions(budgets);
+        assertThat(savedLog().getStatus()).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void savesACompleteAnswer() {
+        service.execute("key", "insights", INPUTS);
+
+        verify(savedAnswers).save("saved-key", "A summary");
     }
 
     @Test
@@ -121,6 +146,7 @@ class ExecutionServiceTest {
         provider.stopReason = StopReason.MAX_TOKENS;
 
         assertThat(service.execute("key", "insights", INPUTS).truncated()).isTrue();
+        verify(savedAnswers, never()).save(anyString(), anyString());
     }
 
     @Test

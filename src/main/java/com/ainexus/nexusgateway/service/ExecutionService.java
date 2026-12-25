@@ -22,10 +22,12 @@ import org.springframework.web.client.RestClientException;
  * 2. check the rate limit   RateLimiter
  * 3. find the setup         UseCaseSetupService
  * 4. fill in the prompt     PromptRenderer
- * 5. hold the money         MonthlyBudgetService
- * 6. ask the AI             ProviderRegistry and an adapter
- * 7. pay the real cost      CostCalculator and MonthlyBudgetService
- * 8. save the log           ExecutionLogger
+ * 5. seen this before?      SavedAnswerService
+ * 6. hold the money         MonthlyBudgetService
+ * 7. ask the AI             ProviderRegistry and an adapter
+ * 8. pay the real cost      CostCalculator and MonthlyBudgetService
+ * 9. keep the answer        SavedAnswerService
+ * 10. save the log          ExecutionLogger
  */
 @Service
 public class ExecutionService {
@@ -34,6 +36,7 @@ public class ExecutionService {
     private final RateLimiter rateLimiter;
     private final UseCaseSetupService useCaseSetups;
     private final PromptRenderer renderer;
+    private final SavedAnswerService savedAnswers;
     private final ProviderRegistry providers;
     private final CostCalculator costs;
     private final MonthlyBudgetService budgets;
@@ -41,12 +44,14 @@ public class ExecutionService {
 
     public ExecutionService(ApiKeyService apiKeys, RateLimiter rateLimiter,
                             UseCaseSetupService useCaseSetups, PromptRenderer renderer,
+                            SavedAnswerService savedAnswers,
                             ProviderRegistry providers, CostCalculator costs,
                             MonthlyBudgetService budgets, ExecutionLogger logger) {
         this.apiKeys = apiKeys;
         this.rateLimiter = rateLimiter;
         this.useCaseSetups = useCaseSetups;
         this.renderer = renderer;
+        this.savedAnswers = savedAnswers;
         this.providers = providers;
         this.costs = costs;
         this.budgets = budgets;
@@ -85,10 +90,19 @@ public class ExecutionService {
         // 4. Put the inputs into the prompt
         String userPrompt = renderer.render(setup.userPrompt(), inputs);
 
-        // 5. Hold the most this call can cost, or stop here when the budget is used up
+        // 5. The same question as before? Give the saved answer, which costs nothing
+        String savedAnswerKey = savedAnswers.redisKeyFor(app.getId(), setup, userPrompt);
+        String savedAnswer = savedAnswers.find(savedAnswerKey);
+        if (savedAnswer != null) {
+            entry.success(0, 0, BigDecimal.ZERO, 0);
+            return new ExecuteResult(savedAnswer, setup.provider(), setup.model(),
+                    setup.promptVersion(), false, 0, 0, BigDecimal.ZERO, 0);
+        }
+
+        // 6. Hold the most this call can cost, or stop here when the budget is used up
         BudgetReservation reservation = budgets.reserve(app, costs.calculateHighest(setup, userPrompt));
 
-        // 6. The slow part, and the part that costs money
+        // 7. The slow part, and the part that costs money
         AiResponse response;
         try {
             response = callProvider(setup, userPrompt);
@@ -97,11 +111,16 @@ public class ExecutionService {
             throw e;
         }
 
-        // 7. Now we know the real cost
+        // 8. Now we know the real cost
         BigDecimal cost = costs.calculate(setup.provider(), setup.model(),
                 response.inputTokens(), response.outputTokens());
         budgets.replaceWithRealCost(reservation, cost);
         entry.success(response.inputTokens(), response.outputTokens(), cost, response.latencyMs());
+
+        // 9. Keep the answer for next time, but only when it is complete
+        if (response.stopReason() == StopReason.COMPLETED) {
+            savedAnswers.save(savedAnswerKey, response.text());
+        }
 
         // MAX_TOKENS means the answer hit the limit and may be cut off
         return new ExecuteResult(response.text(), response.provider(), response.model(),
