@@ -17,3 +17,7 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: NEXUS_ADMIN_KEY
+        sync: false
