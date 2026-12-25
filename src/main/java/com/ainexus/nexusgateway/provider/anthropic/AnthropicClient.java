@@ -23,8 +23,8 @@ public class AnthropicClient {
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        // Wait at most 60 seconds for the answer. Without a limit, a stuck call holds a thread forever
-        factory.setReadTimeout(Duration.ofSeconds(60));
+        // Claude and the backup together must fit into the 70 seconds that the salary app waits
+        factory.setReadTimeout(Duration.ofSeconds(20));
 
         this.restClient = RestClient.builder()
                 .requestFactory(factory)

@@ -91,7 +91,8 @@ public class UseCaseSetupService {
                         "No active setup for use case: " + useCaseKey));
         PromptVersion prompt = config.getPromptVersion();
         return new UseCaseSetup(config.getProvider(), config.getModel(), config.getMaxTokens(),
-                prompt.getVersion(), prompt.getSystemTemplate(), prompt.getUserTemplate());
+                prompt.getVersion(), prompt.getSystemTemplate(), prompt.getUserTemplate(),
+                config.getBackupProvider(), config.getBackupModel());
     }
 
     private void saveToRedis(String redisKey, UseCaseSetup setup) {

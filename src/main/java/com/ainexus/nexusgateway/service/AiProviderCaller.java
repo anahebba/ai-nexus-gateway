@@ -1,5 +1,6 @@
 package com.ainexus.nexusgateway.service;
 
+import com.ainexus.nexusgateway.dto.AiAnswer;
 import com.ainexus.nexusgateway.dto.UseCaseSetup;
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.provider.AiRequest;
@@ -7,6 +8,7 @@ import com.ainexus.nexusgateway.provider.AiResponse;
 import com.ainexus.nexusgateway.provider.ProviderAdapter;
 import com.ainexus.nexusgateway.provider.ProviderRegistry;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,12 +18,14 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Asks the AI provider, and tries again when the problem may pass by itself. */
+/** Asks the main AI, tries again when the problem may pass, and then asks the backup if there is one. */
 @Service
 public class AiProviderCaller {
 
     private static final Logger log = LoggerFactory.getLogger(AiProviderCaller.class);
     private static final int MAX_TRIES = 3;
+    // After this time there is no new try, so that the backup still has time to answer
+    private static final long NO_NEW_TRY_AFTER_NANOS = Duration.ofSeconds(5).toNanos();
 
     private final ProviderRegistry providers;
     private final long firstWaitMillis;
@@ -32,21 +36,47 @@ public class AiProviderCaller {
         this.firstWaitMillis = firstWaitMillis;
     }
 
-    public AiResponse ask(UseCaseSetup setup, String userPrompt) {
-        ProviderAdapter provider = providers.get(setup.provider());
-        AiRequest request = new AiRequest(
-                setup.model(), setup.systemPrompt(), userPrompt, setup.maxTokens());
+    public AiAnswer ask(UseCaseSetup setup, String userPrompt) {
+        try {
+            AiResponse response = askUpTo(MAX_TRIES, setup.provider(), setup.model(), setup, userPrompt);
+            return new AiAnswer(response, setup.provider(), setup.model(), false);
+        } catch (RestClientException mainProblem) {
+            logFinalFailure(setup.provider(), mainProblem);
+            if (setup.backupProvider() == null) {
+                throw toClearError(mainProblem);
+            }
+            return askBackup(setup, userPrompt, mainProblem);
+        }
+    }
+
+    private AiAnswer askBackup(UseCaseSetup setup, String userPrompt, RestClientException mainProblem) {
+        try {
+            AiResponse response = askUpTo(1, setup.backupProvider(), setup.backupModel(), setup, userPrompt);
+            log.warn("The backup {} answered in place of {}", setup.backupProvider(), setup.provider());
+            return new AiAnswer(response, setup.backupProvider(), setup.backupModel(), true);
+        } catch (RestClientException backupProblem) {
+            logFinalFailure(setup.backupProvider(), backupProblem);
+            // The caller hears about the main problem, because that is the one to fix
+            throw toClearError(mainProblem);
+        }
+    }
+
+    private AiResponse askUpTo(int maxTries, String providerName, String model,
+                               UseCaseSetup setup, String userPrompt) {
+        ProviderAdapter provider = providers.get(providerName);
+        AiRequest request = new AiRequest(model, setup.systemPrompt(), userPrompt, setup.maxTokens());
+        long start = System.nanoTime();
 
         int tryNumber = 1;
         while (true) {
             try {
                 return provider.call(request);
             } catch (RestClientException e) {
-                if (tryNumber == MAX_TRIES || !mayWorkNextTime(e)) {
-                    throw toClearError(e);
+                boolean tooLate = System.nanoTime() - start > NO_NEW_TRY_AFTER_NANOS;
+                if (tryNumber == maxTries || tooLate || !mayWorkNextTime(e)) {
+                    throw e;
                 }
-                log.warn("Try {} of {} with {} failed: {}",
-                        tryNumber, MAX_TRIES, setup.provider(), reason(e));
+                log.warn("Try {} of {} with {} failed: {}", tryNumber, maxTries, providerName, reason(e));
                 waitBeforeNextTry(tryNumber);
                 tryNumber++;
             }
@@ -77,9 +107,17 @@ public class AiProviderCaller {
         }
     }
 
+    // ERROR for problems that a person must fix, such as a wrong key. The backup must not hide them
+    private void logFinalFailure(String provider, RestClientException e) {
+        if (mayWorkNextTime(e) || isTimeout(e)) {
+            log.warn("{} failed: {}", provider, reason(e));
+        } else {
+            log.error("{} refuses our calls, please check the key and the setup: {}", provider, reason(e));
+        }
+    }
+
     // Our own message, because the provider's error could show private details
     private NexusException toClearError(RestClientException e) {
-        log.warn("The AI provider failed: {}", reason(e));
         return isTimeout(e)
                 ? new NexusException(504, "PROVIDER_TIMEOUT", "The AI provider took too long")
                 : new NexusException(502, "PROVIDER_ERROR", "The AI provider returned an error");

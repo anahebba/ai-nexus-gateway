@@ -1,5 +1,6 @@
 package com.ainexus.nexusgateway.service;
 
+import com.ainexus.nexusgateway.dto.AiAnswer;
 import com.ainexus.nexusgateway.dto.BudgetReservation;
 import com.ainexus.nexusgateway.dto.ExecuteResult;
 import com.ainexus.nexusgateway.dto.UseCaseSetup;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Service;
  * 4. fill in the prompt     PromptRenderer
  * 5. seen this before?      SavedAnswerService
  * 6. hold the money         MonthlyBudgetService
- * 7. ask the AI             AiProviderCaller
+ * 7. ask the AI             AiProviderCaller, which also knows the backup
  * 8. pay the real cost      CostCalculator and MonthlyBudgetService
  * 9. keep the answer        SavedAnswerService
  * 10. tell Kafka            AiCallEventSender, and a reader saves the log later
@@ -99,22 +100,25 @@ public class ExecutionService {
         BudgetReservation reservation = budgets.reserve(app, costs.calculateHighest(setup, userPrompt));
 
         // 7. The slow part, and the part that costs money
-        AiResponse response;
+        AiAnswer answer;
         try {
-            response = aiProvider.ask(setup, userPrompt);
+            answer = aiProvider.ask(setup, userPrompt);
         } catch (RuntimeException e) {
             budgets.giveBack(reservation);
             throw e;
         }
 
+        AiResponse response = answer.response();
+        entry.setup(setup.promptVersion(), answer.provider(), answer.model());
+
         // 8. Now we know the real cost
-        BigDecimal cost = costs.calculate(setup.provider(), setup.model(),
+        BigDecimal cost = costs.calculate(answer.provider(), answer.model(),
                 response.inputTokens(), response.outputTokens());
         budgets.replaceWithRealCost(reservation, cost);
         entry.success(response.inputTokens(), response.outputTokens(), cost, response.latencyMs());
 
-        // 9. Keep the answer for next time, but only when it is complete
-        if (response.stopReason() == StopReason.COMPLETED) {
+        // 9. Keep the answer for next time, but only a complete one from the main AI
+        if (response.stopReason() == StopReason.COMPLETED && !answer.fromBackup()) {
             savedAnswers.save(savedAnswerKey, response.text());
         }
 

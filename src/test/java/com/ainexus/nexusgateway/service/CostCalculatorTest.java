@@ -39,7 +39,7 @@ class CostCalculatorTest {
         when(price.getInputPer1k()).thenReturn(new BigDecimal("0.0001"));
         when(price.getOutputPer1k()).thenReturn(new BigDecimal("0.0005"));
         givenPrice(Optional.of(price));
-        UseCaseSetup setup = new UseCaseSetup("ANTHROPIC", "claude-haiku-5-5", 1500, 1, "0123456789", "");
+        UseCaseSetup setup = new UseCaseSetup("ANTHROPIC", "claude-haiku-5-5", 1500, 1, "0123456789", "", null, null);
 
         // 10 + 90 characters in, 1,500 tokens out
         assertThat(calculator.calculateHighest(setup, "x".repeat(90))).isEqualByComparingTo("0.000760");

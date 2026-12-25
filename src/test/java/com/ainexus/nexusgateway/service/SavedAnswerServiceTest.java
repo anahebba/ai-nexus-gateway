@@ -45,6 +45,6 @@ class SavedAnswerServiceTest {
     }
 
     private UseCaseSetup setup(String systemPrompt) {
-        return new UseCaseSetup("FAKE", "fake-model", 200, 1, systemPrompt, "{{country}}");
+        return new UseCaseSetup("FAKE", "fake-model", 200, 1, systemPrompt, "{{country}}", null, null);
     }
 }

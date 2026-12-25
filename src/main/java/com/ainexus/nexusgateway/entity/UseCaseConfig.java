@@ -22,6 +22,9 @@ public class UseCaseConfig {
 
     private String provider;
     private String model;
+    // Asked when the main provider fails. Null means there is no backup
+    private String backupProvider;
+    private String backupModel;
     // The most tokens the AI may write in its answer
     private Integer maxTokens;
 
@@ -34,5 +37,7 @@ public class UseCaseConfig {
     public PromptVersion getPromptVersion() { return promptVersion; }
     public String getProvider() { return provider; }
     public String getModel() { return model; }
+    public String getBackupProvider() { return backupProvider; }
+    public String getBackupModel() { return backupModel; }
     public Integer getMaxTokens() { return maxTokens; }
 }

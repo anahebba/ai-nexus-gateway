@@ -21,8 +21,8 @@ public class OllamaClient {
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        // A laptop is slower than Claude's servers, so wait up to 120 seconds
-        factory.setReadTimeout(Duration.ofSeconds(120));
+        // A laptop is slower than Claude's servers, so it gets more time
+        factory.setReadTimeout(Duration.ofSeconds(40));
 
         this.restClient = RestClient.builder()
                 .requestFactory(factory)

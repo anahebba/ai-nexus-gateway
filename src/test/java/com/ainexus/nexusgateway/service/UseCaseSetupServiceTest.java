@@ -30,7 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
 class UseCaseSetupServiceTest {
 
     private static final UseCaseSetup SETUP =
-            new UseCaseSetup("FAKE", "fake-model", 200, 1, "Be brief.", "Hello {{name}}");
+            new UseCaseSetup("FAKE", "fake-model", 200, 1, "Be brief.", "Hello {{name}}", null, null);
 
     private final UUID appId = UUID.randomUUID();
     private final String redisKey = "config:" + appId + ":greet";
