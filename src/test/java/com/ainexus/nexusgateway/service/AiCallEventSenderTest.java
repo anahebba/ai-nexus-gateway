@@ -1,0 +1,68 @@
+package com.ainexus.nexusgateway.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.ainexus.nexusgateway.dto.AiCallEvent;
+import com.ainexus.nexusgateway.entity.ExecutionLog;
+import java.math.BigDecimal;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.kafka.KafkaException;
+import org.springframework.kafka.core.KafkaTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Tests the message that is sent after a call. Kafka is a pretend one here. */
+class AiCallEventSenderTest {
+
+    private final UUID appId = UUID.randomUUID();
+    private final ExecutionLog call = new ExecutionLog(appId, "insights.country_pay");
+    private final JsonMapper json = JsonMapper.builder().build();
+    @SuppressWarnings("unchecked")
+    private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+
+    @BeforeEach
+    void setUp() {
+        call.setup(1, "FAKE", "fake-model");
+        call.success(58, 509, new BigDecimal("0.000260"), 3594);
+    }
+
+    @Test
+    void sendsOneMessageAboutTheCall() {
+        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(new CompletableFuture<>());
+
+        new AiCallEventSender(kafka, json, true).send(call);
+
+        ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+        verify(kafka).send(eq("ai-call-events"), eq(appId.toString()), message.capture());
+        AiCallEvent event = json.readValue(message.getValue(), AiCallEvent.class);
+        assertThat(event.eventId()).isNotNull();
+        assertThat(event.useCaseKey()).isEqualTo("insights.country_pay");
+        assertThat(event.status()).isEqualTo("SUCCESS");
+        assertThat(event.costUsd()).isEqualByComparingTo("0.000260");
+    }
+
+    @Test
+    void doesNotBreakTheCallWhenKafkaIsDown() {
+        when(kafka.send(anyString(), anyString(), anyString())).thenThrow(new KafkaException("down"));
+
+        assertThatCode(() -> new AiCallEventSender(kafka, json, true).send(call))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void sendsNothingWhenEventsAreSwitchedOff() {
+        new AiCallEventSender(kafka, json, false).send(call);
+
+        verifyNoInteractions(kafka);
+    }
+}

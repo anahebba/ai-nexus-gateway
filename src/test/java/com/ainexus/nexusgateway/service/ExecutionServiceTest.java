@@ -65,6 +65,7 @@ class ExecutionServiceTest {
     private final SavedAnswerService savedAnswers = mock(SavedAnswerService.class);
     private final MonthlyBudgetService budgets = mock(MonthlyBudgetService.class);
     private final ExecutionLogger logger = mock(ExecutionLogger.class);
+    private final AiCallEventSender events = mock(AiCallEventSender.class);
     private ExecutionService service;
 
     @BeforeEach
@@ -89,7 +90,7 @@ class ExecutionServiceTest {
 
         service = new ExecutionService(apiKeys, rateLimiter, useCaseSetups, new PromptRenderer(),
                 savedAnswers,
-                new ProviderRegistry(List.of(provider)), costs, budgets, logger);
+                new ProviderRegistry(List.of(provider)), costs, budgets, logger, events);
     }
 
     @Test
@@ -123,6 +124,16 @@ class ExecutionServiceTest {
         service.execute("key", "insights", INPUTS);
 
         verify(savedAnswers).save("saved-key", "A summary");
+    }
+
+    @Test
+    void tellsKafkaAboutFailedCallsToo() {
+        provider.failure = new RestClientException("down");
+
+        failingCall("insights", INPUTS);
+
+        ExecutionLog savedCall = savedLog();
+        verify(events).send(savedCall);
     }
 
     @Test

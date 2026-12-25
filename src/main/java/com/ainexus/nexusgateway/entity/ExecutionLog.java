@@ -58,6 +58,7 @@ public class ExecutionLog {
         this.errorMessage = errorMessage;
     }
 
+    public UUID getApplicationId() { return applicationId; }
     public Instant getCreatedAt() { return createdAt; }
     public String getUseCaseKey() { return useCaseKey; }
     public String getProvider() { return provider; }
