@@ -47,6 +47,8 @@ There is no model, prompt or provider in the request. The response says what was
 - **Limits what each application can spend in a month.** The highest possible cost is held before the call and replaced by the real cost after it.
 - **Reuses answers.** The same question within an hour gets the saved answer, with no AI call and no cost.
 - **Keeps the active setup in Redis** for 60 seconds, and removes it when an admin switches the prompt version.
+- **Does the paperwork after the answer.** Each call becomes one Kafka event. Separate readers save the log and keep hourly totals, so they never slow the caller down.
+- **Records changes.** Switching a prompt version writes an audit record in the same transaction, and Postgres refuses to edit or delete it.
 - **Shows usage** on a small page at `/usage.html`: calls, cost, failures and speed for one application.
 - **Gives clear errors** without leaking the provider's internal details.
 
@@ -73,7 +75,19 @@ flowchart TD
     G --> H[Return the answer]
 ```
 
-All these checks run before the provider is called, so a stopped call costs nothing. After the key check, every path writes one row to `execution_log`.
+All these checks run before the provider is called, so a stopped call costs nothing. After the key check, every path sends one event.
+
+```mermaid
+flowchart LR
+    N[AI Nexus] -- one event per call --> K[(Kafka: ai-call-events)]
+    K --> R1[Reader 1] --> L[(execution_log)]
+    K --> R2[Reader 2] --> T[(hourly_usage_total)]
+    R1 -- event can never be saved --> F[(Kafka: ai-call-events-failed)]
+    R2 -- event can never be counted --> F
+    N -. Kafka is down .-> L
+```
+
+An event carries tokens, cost and status, but never the prompt, the answer or a key.
 
 ## Design decisions
 
@@ -88,16 +102,21 @@ All these checks run before the provider is called, so a stopped call costs noth
 | Hold the highest possible cost before each call | Calls that arrive together cannot overspend | A call can be stopped when the budget is almost used up |
 | Saved answers are found by a hash of the full question | A changed number or prompt gives a new hash, so an old answer is never used | Similar questions in other words are not matched |
 | Calls continue when Redis is down | A helper should not stop the service | No rate limit or budget during that time |
+| Log and totals through Kafka | The caller gets the answer first, and a new report is only a new reader | The usage page can be a moment behind |
+| One id per call, used in the event and as the primary key | Kafka can deliver an event twice, and there is still one row | One extra read per saved row |
+| Counted ids and totals change in one transaction | A repeated event is not added twice | The list of ids needs cleaning up later |
+| Temporary problems are retried, permanent ones go to a failed topic | One bad event cannot block the others | Somebody has to look at the failed topic |
+| Audit records in the database transaction, not in Kafka | A change can never be saved without its record | The admin call does one more write |
 | `BigDecimal` for cost, and null when the price is unknown | No rounding surprises, and unknown is not reported as free | Reports must handle empty values |
 | Plain HTTP calls instead of an AI framework | Every field sent and received is visible | More code to maintain |
 
 ## Tech
 
-Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL, Redis, Flyway, JUnit, Mockito, Docker, GitHub Actions. Hosted on Render, with the database on Neon.
+Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL, Redis, Kafka, Flyway, JUnit, Mockito, Docker, GitHub Actions. Hosted on Render, with the database on Neon.
 
 ## Run it locally
 
-You need Java 21, PostgreSQL and Redis. Ollama is optional.
+You need Java 21, PostgreSQL, Redis and Kafka. Ollama is optional. Without Kafka, set `nexus.events.enabled=false`, and the log is saved directly.
 
 ```bash
 createuser ainexus --pwprompt
@@ -136,7 +155,7 @@ curl -X POST localhost:8090/v1/use-cases/insights.narrative/execute \
 ./mvnw test
 ```
 
-A fake provider replaces the real one, so the tests make no AI calls. One test starts the full application and needs the local database. GitHub Actions runs everything on each push.
+A fake provider replaces the real one, so the tests make no AI calls. Some tests start the full application and need the local database. GitHub Actions runs everything on each push.
 
 ### Two copies, one limit
 
@@ -150,6 +169,18 @@ I ran two copies of the gateway on my laptop with one Redis, and sent 100 calls,
 
 The limit is 10 quick calls, and it held across both copies.
 
+### Readers stopped, nothing lost
+
+I started the gateway without its Kafka readers, made 10 calls, and then started the readers again.
+
+| | Rows in `execution_log` |
+| --- | --- |
+| Before | 156 |
+| After 10 calls, readers stopped | 156 |
+| Readers running again | 166 |
+
+All 10 calls were answered, and each one was saved exactly once.
+
 ## Code map
 
 | Package | Responsibility |
@@ -160,6 +191,8 @@ The limit is 10 quick calls, and it held across both copies.
 | `entity` | Database tables as Java classes |
 | `dto` | Data sent back to the caller |
 | `exception` | Errors and how they become JSON responses |
+| `reader` | Kafka readers: the execution log and the hourly totals |
+| `config` | Kafka topics, and what happens when an event fails |
 | `provider` | The provider interface, with adapters for Claude and Ollama |
 
 ## First client
@@ -171,10 +204,13 @@ My [employee salary management app](https://github.com/anahebba/Employee-salary-
 - The rate limit is the same for every application. The monthly budget is set for each one, by changing its row in the database.
 - When a provider call times out, the held money is given back, although the provider may still charge for it.
 - Calls that ask the same question at the same moment can each reach the provider.
+- The online version runs without Kafka. It saves the log directly, and has no hourly totals.
+- If Kafka and Postgres are both down, a log row is lost.
+- The audit log records what changed and when, but not who, because there is one admin key. Changes made directly in the database are not recorded.
 - No automatic retry or fallback to another provider yet.
 - Higher prices for prompts over 100,000 tokens are not handled.
 - Logs show that a call succeeded, not that the answer is correct. That needs evals.
 
 ## Next
 
-Kafka (event pipeline), circuit breakers with fallback, and guardrails.
+Circuit breakers with fallback to another provider, a React admin console, and guardrails.
