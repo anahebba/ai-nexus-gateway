@@ -18,7 +18,10 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Asks the main AI, tries again when the problem may pass, and then asks the backup if there is one. */
+/**
+ * Asks the main AI, tries again when the problem may pass, and then asks the backup if there is one.
+ * When the circuit breaker is open, it goes straight to the backup.
+ */
 @Service
 public class AiProviderCaller {
 
@@ -28,36 +31,47 @@ public class AiProviderCaller {
     private static final long NO_NEW_TRY_AFTER_NANOS = Duration.ofSeconds(5).toNanos();
 
     private final ProviderRegistry providers;
+    private final ProviderCircuitBreaker circuitBreaker;
     private final long firstWaitMillis;
 
-    public AiProviderCaller(ProviderRegistry providers,
+    public AiProviderCaller(ProviderRegistry providers, ProviderCircuitBreaker circuitBreaker,
                             @Value("${nexus.provider.first-wait-millis}") long firstWaitMillis) {
         this.providers = providers;
+        this.circuitBreaker = circuitBreaker;
         this.firstWaitMillis = firstWaitMillis;
     }
 
     public AiAnswer ask(UseCaseSetup setup, String userPrompt) {
+        String provider = setup.provider();
+        if (circuitBreaker.isOpen(provider)) {
+            return askBackup(setup, userPrompt, new NexusException(503, "PROVIDER_DOWN",
+                    "The AI provider is down. Please try again in a minute"));
+        }
         try {
-            AiResponse response = askUpTo(MAX_TRIES, setup.provider(), setup.model(), setup, userPrompt);
-            return new AiAnswer(response, setup.provider(), setup.model(), false);
-        } catch (RestClientException mainProblem) {
-            logFinalFailure(setup.provider(), mainProblem);
-            if (setup.backupProvider() == null) {
-                throw toClearError(mainProblem);
+            AiResponse response = askUpTo(MAX_TRIES, provider, setup.model(), setup, userPrompt);
+            circuitBreaker.recordSuccess(provider);
+            return new AiAnswer(response, provider, setup.model(), false);
+        } catch (RestClientException e) {
+            logFinalFailure(provider, e);
+            if (!isOnlyThisRequest(e)) {
+                circuitBreaker.recordFailure(provider);
             }
-            return askBackup(setup, userPrompt, mainProblem);
+            return askBackup(setup, userPrompt, toClearError(e));
         }
     }
 
-    private AiAnswer askBackup(UseCaseSetup setup, String userPrompt, RestClientException mainProblem) {
+    // mainProblem is what the caller hears when there is no backup, or when the backup fails too
+    private AiAnswer askBackup(UseCaseSetup setup, String userPrompt, NexusException mainProblem) {
+        if (setup.backupProvider() == null) {
+            throw mainProblem;
+        }
         try {
             AiResponse response = askUpTo(1, setup.backupProvider(), setup.backupModel(), setup, userPrompt);
             log.warn("The backup {} answered in place of {}", setup.backupProvider(), setup.provider());
             return new AiAnswer(response, setup.backupProvider(), setup.backupModel(), true);
-        } catch (RestClientException backupProblem) {
-            logFinalFailure(setup.backupProvider(), backupProblem);
-            // The caller hears about the main problem, because that is the one to fix
-            throw toClearError(mainProblem);
+        } catch (RestClientException e) {
+            logFinalFailure(setup.backupProvider(), e);
+            throw mainProblem;
         }
     }
 
@@ -121,6 +135,12 @@ public class AiProviderCaller {
         return isTimeout(e)
                 ? new NexusException(504, "PROVIDER_TIMEOUT", "The AI provider took too long")
                 : new NexusException(502, "PROVIDER_ERROR", "The AI provider returned an error");
+    }
+
+    // 400 and 413: this one prompt is the problem, so it says nothing about the provider
+    private boolean isOnlyThisRequest(RestClientException e) {
+        return e instanceof RestClientResponseException reply
+                && (reply.getStatusCode().value() == 400 || reply.getStatusCode().value() == 413);
     }
 
     private boolean isTimeout(RestClientException e) {

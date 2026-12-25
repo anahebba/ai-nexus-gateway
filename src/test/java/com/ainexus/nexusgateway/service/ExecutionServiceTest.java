@@ -88,7 +88,8 @@ class ExecutionServiceTest {
         when(savedAnswers.redisKeyFor(any(), any(), anyString())).thenReturn("saved-key");
         when(budgets.reserve(any(), any())).thenReturn(RESERVATION);
 
-        service = serviceWith(new AiProviderCaller(new ProviderRegistry(List.of(provider)), 0));
+        service = serviceWith(new AiProviderCaller(
+                new ProviderRegistry(List.of(provider)), mock(ProviderCircuitBreaker.class), 0));
     }
 
     private ExecutionService serviceWith(AiProviderCaller aiProvider) {

@@ -2,6 +2,11 @@ package com.ainexus.nexusgateway.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.ainexus.nexusgateway.dto.AiAnswer;
 import com.ainexus.nexusgateway.dto.UseCaseSetup;
@@ -32,8 +37,9 @@ class AiProviderCallerTest {
     private boolean backupWorks = true;
     private final Queue<RestClientException> failures = new ArrayDeque<>();
     private int calls = 0;
-    private final AiProviderCaller caller =
-            new AiProviderCaller(new ProviderRegistry(List.of(new PretendProvider(), new PretendBackup())), 0);
+    private final ProviderCircuitBreaker circuitBreaker = mock(ProviderCircuitBreaker.class);
+    private final AiProviderCaller caller = new AiProviderCaller(
+            new ProviderRegistry(List.of(new PretendProvider(), new PretendBackup())), circuitBreaker, 0);
 
     @Test
     void triesAgainWhenTheProviderIsBusy() {
@@ -98,6 +104,41 @@ class AiProviderCallerTest {
 
         assertThatThrownBy(() -> caller.ask(WITH_BACKUP, "Hello"))
                 .hasMessage("The AI provider took too long");
+    }
+
+    @Test
+    void goesStraightToTheBackupWhenTheBreakerIsOpen() {
+        when(circuitBreaker.isOpen("FAKE")).thenReturn(true);
+
+        assertThat(caller.ask(WITH_BACKUP, "Hello").fromBackup()).isTrue();
+        assertThat(calls).isZero();
+    }
+
+    @Test
+    void saysAtOnceThatTheProviderIsDownWhenThereIsNoBackup() {
+        when(circuitBreaker.isOpen("FAKE")).thenReturn(true);
+
+        assertThatThrownBy(() -> caller.ask(SETUP, "Hello"))
+                .hasMessage("The AI provider is down. Please try again in a minute");
+        assertThat(calls).isZero();
+    }
+
+    @Test
+    void countsThreeFailedTriesAsOneFailure() {
+        failures.addAll(List.of(status(529), status(529), status(529)));
+
+        caller.ask(WITH_BACKUP, "Hello");
+
+        verify(circuitBreaker).recordFailure("FAKE");
+    }
+
+    @Test
+    void aBadPromptDoesNotCountAgainstTheProvider() {
+        failures.add(status(400));
+
+        caller.ask(WITH_BACKUP, "Hello");
+
+        verify(circuitBreaker, never()).recordFailure(anyString());
     }
 
     private RestClientException status(int status) {
