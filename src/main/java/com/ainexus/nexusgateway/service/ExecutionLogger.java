@@ -6,7 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** Step 7 of every call: saves one row about it. */
+/** Saves one row about a call directly. Used only when Kafka cannot take the event. */
 @Component
 public class ExecutionLogger {
 

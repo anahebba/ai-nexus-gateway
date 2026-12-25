@@ -1,5 +1,6 @@
 package com.ainexus.nexusgateway.entity;
 
+import com.ainexus.nexusgateway.dto.AiCallEvent;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -34,6 +35,22 @@ public class ExecutionLog {
     public ExecutionLog(UUID applicationId, String useCaseKey) {
         this.applicationId = applicationId;
         this.useCaseKey = useCaseKey;
+    }
+
+    // The same call, made again from its Kafka event
+    public ExecutionLog(AiCallEvent event) {
+        this.applicationId = event.applicationId();
+        this.useCaseKey = event.useCaseKey();
+        this.promptVersion = event.promptVersion();
+        this.provider = event.provider();
+        this.model = event.model();
+        this.inputTokens = event.inputTokens();
+        this.outputTokens = event.outputTokens();
+        this.costUsd = event.costUsd();
+        this.latencyMs = event.latencyMs();
+        this.status = event.status();
+        this.errorMessage = event.errorMessage();
+        this.createdAt = event.createdAt();
     }
 
     // 2. The setup was found

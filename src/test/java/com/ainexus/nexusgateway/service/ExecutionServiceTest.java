@@ -64,7 +64,6 @@ class ExecutionServiceTest {
     private final RateLimiter rateLimiter = mock(RateLimiter.class);
     private final SavedAnswerService savedAnswers = mock(SavedAnswerService.class);
     private final MonthlyBudgetService budgets = mock(MonthlyBudgetService.class);
-    private final ExecutionLogger logger = mock(ExecutionLogger.class);
     private final AiCallEventSender events = mock(AiCallEventSender.class);
     private ExecutionService service;
 
@@ -90,7 +89,7 @@ class ExecutionServiceTest {
 
         service = new ExecutionService(apiKeys, rateLimiter, useCaseSetups, new PromptRenderer(),
                 savedAnswers,
-                new ProviderRegistry(List.of(provider)), costs, budgets, logger, events);
+                new ProviderRegistry(List.of(provider)), costs, budgets, events);
     }
 
     @Test
@@ -124,16 +123,6 @@ class ExecutionServiceTest {
         service.execute("key", "insights", INPUTS);
 
         verify(savedAnswers).save("saved-key", "A summary");
-    }
-
-    @Test
-    void tellsKafkaAboutFailedCallsToo() {
-        provider.failure = new RestClientException("down");
-
-        failingCall("insights", INPUTS);
-
-        ExecutionLog savedCall = savedLog();
-        verify(events).send(savedCall);
     }
 
     @Test
@@ -214,10 +203,10 @@ class ExecutionServiceTest {
                 () -> service.execute("key", useCase, inputs));
     }
 
-    // Returns the row that was given to the logger
+    // Returns the call that was given to the sender
     private ExecutionLog savedLog() {
         ArgumentCaptor<ExecutionLog> captor = ArgumentCaptor.forClass(ExecutionLog.class);
-        verify(logger).save(captor.capture());
+        verify(events).send(captor.capture());
         return captor.getValue();
     }
 }

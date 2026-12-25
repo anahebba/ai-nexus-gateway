@@ -1,10 +1,10 @@
 package com.ainexus.nexusgateway.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -29,6 +29,7 @@ class AiCallEventSenderTest {
     private final JsonMapper json = JsonMapper.builder().build();
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    private final ExecutionLogger executionLogger = mock(ExecutionLogger.class);
 
     @BeforeEach
     void setUp() {
@@ -40,8 +41,9 @@ class AiCallEventSenderTest {
     void sendsOneMessageAboutTheCall() {
         when(kafka.send(anyString(), anyString(), anyString())).thenReturn(new CompletableFuture<>());
 
-        new AiCallEventSender(kafka, json, true).send(call);
+        new AiCallEventSender(kafka, json, executionLogger, true).send(call);
 
+        verify(executionLogger, never()).save(call);
         ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
         verify(kafka).send(eq("ai-call-events"), eq(appId.toString()), message.capture());
         AiCallEvent event = json.readValue(message.getValue(), AiCallEvent.class);
@@ -52,17 +54,29 @@ class AiCallEventSenderTest {
     }
 
     @Test
-    void doesNotBreakTheCallWhenKafkaIsDown() {
+    void savesTheRowDirectlyWhenKafkaIsDown() {
         when(kafka.send(anyString(), anyString(), anyString())).thenThrow(new KafkaException("down"));
 
-        assertThatCode(() -> new AiCallEventSender(kafka, json, true).send(call))
-                .doesNotThrowAnyException();
+        new AiCallEventSender(kafka, json, executionLogger, true).send(call);
+
+        verify(executionLogger).save(call);
     }
 
     @Test
-    void sendsNothingWhenEventsAreSwitchedOff() {
-        new AiCallEventSender(kafka, json, false).send(call);
+    void savesTheRowDirectlyWhenKafkaRefusesItLater() {
+        when(kafka.send(anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.failedFuture(new KafkaException("timed out")));
+
+        new AiCallEventSender(kafka, json, executionLogger, true).send(call);
+
+        verify(executionLogger).save(call);
+    }
+
+    @Test
+    void savesTheRowDirectlyWhenEventsAreSwitchedOff() {
+        new AiCallEventSender(kafka, json, executionLogger, false).send(call);
 
         verifyNoInteractions(kafka);
+        verify(executionLogger).save(call);
     }
 }

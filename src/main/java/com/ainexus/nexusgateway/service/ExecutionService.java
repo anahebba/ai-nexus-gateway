@@ -27,8 +27,7 @@ import org.springframework.web.client.RestClientException;
  * 7. ask the AI             ProviderRegistry and an adapter
  * 8. pay the real cost      CostCalculator and MonthlyBudgetService
  * 9. keep the answer        SavedAnswerService
- * 10. save the log          ExecutionLogger
- * 11. tell Kafka            AiCallEventSender
+ * 10. tell Kafka            AiCallEventSender, and a reader saves the log later
  */
 @Service
 public class ExecutionService {
@@ -41,15 +40,13 @@ public class ExecutionService {
     private final ProviderRegistry providers;
     private final CostCalculator costs;
     private final MonthlyBudgetService budgets;
-    private final ExecutionLogger logger;
     private final AiCallEventSender events;
 
     public ExecutionService(ApiKeyService apiKeys, RateLimiter rateLimiter,
                             UseCaseSetupService useCaseSetups, PromptRenderer renderer,
                             SavedAnswerService savedAnswers,
                             ProviderRegistry providers, CostCalculator costs,
-                            MonthlyBudgetService budgets, ExecutionLogger logger,
-                            AiCallEventSender events) {
+                            MonthlyBudgetService budgets, AiCallEventSender events) {
         this.apiKeys = apiKeys;
         this.rateLimiter = rateLimiter;
         this.useCaseSetups = useCaseSetups;
@@ -58,7 +55,6 @@ public class ExecutionService {
         this.providers = providers;
         this.costs = costs;
         this.budgets = budgets;
-        this.logger = logger;
         this.events = events;
     }
 
@@ -78,7 +74,6 @@ public class ExecutionService {
             throw e;
         } finally {
             // Runs after success and after failure, so every call is recorded
-            logger.save(entry);
             events.send(entry);
         }
     }
