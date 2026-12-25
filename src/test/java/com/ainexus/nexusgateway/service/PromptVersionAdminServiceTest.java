@@ -1,11 +1,18 @@
 package com.ainexus.nexusgateway.service;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.ainexus.nexusgateway.entity.PromptVersion;
+import com.ainexus.nexusgateway.entity.UseCaseConfig;
+import com.ainexus.nexusgateway.repository.AuditEventRepository;
 import com.ainexus.nexusgateway.repository.UseCaseConfigRepository;
 import com.ainexus.nexusgateway.repository.UseCaseConfigRepository.SetupIds;
 import java.util.Optional;
@@ -19,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PromptVersionAdminServiceTest {
 
     private final UseCaseConfigRepository configs = mock(UseCaseConfigRepository.class);
+    private final AuditEventRepository auditEvents = mock(AuditEventRepository.class);
     private final UseCaseSetupService useCaseSetups = mock(UseCaseSetupService.class);
     private final PlatformTransactionManager database = mock(PlatformTransactionManager.class);
 
@@ -32,15 +40,35 @@ class PromptVersionAdminServiceTest {
         when(setupIds.getUseCaseId()).thenReturn(useCaseId);
         when(setupIds.getApplicationId()).thenReturn(appId);
         when(configs.findIdsForPromptVersion("salary-app", "greet", 3)).thenReturn(Optional.of(setupIds));
+        PromptVersion oldPrompt = mock(PromptVersion.class);
+        when(oldPrompt.getVersion()).thenReturn(1);
+        UseCaseConfig oldSetup = mock(UseCaseConfig.class);
+        when(oldSetup.getPromptVersion()).thenReturn(oldPrompt);
+        when(configs.findActive(appId, "greet")).thenReturn(Optional.of(oldSetup));
 
         service("secret").activatePromptVersion("secret", "salary-app", "greet", 3);
 
-        // The order matters: both updates, then the save, and only then Redis
-        InOrder order = inOrder(configs, database, useCaseSetups);
+        // The order matters: both updates and the audit record, then the save, and only then Redis
+        InOrder order = inOrder(configs, auditEvents, database, useCaseSetups);
         order.verify(configs).switchOffAllSetups(useCaseId);
         order.verify(configs).switchOnSetup(configId);
+        order.verify(auditEvents).save("PROMPT_VERSION_SWITCHED", "salary-app", "greet", "1", "3");
         order.verify(database).commit(null);
         order.verify(useCaseSetups).removeFromRedis(appId, "greet");
+    }
+
+    @Test
+    void undoesTheSwitchWhenTheAuditRecordCannotBeSaved() {
+        when(configs.findIdsForPromptVersion("salary-app", "greet", 3))
+                .thenReturn(Optional.of(mock(SetupIds.class)));
+        doThrow(new IllegalStateException("audit failed"))
+                .when(auditEvents).save(anyString(), anyString(), anyString(), any(), anyString());
+
+        assertThatThrownBy(() -> service("secret").activatePromptVersion("secret", "salary-app", "greet", 3))
+                .hasMessage("audit failed");
+
+        verify(database).rollback(any());
+        verifyNoInteractions(useCaseSetups);
     }
 
     @Test
@@ -66,6 +94,7 @@ class PromptVersionAdminServiceTest {
     }
 
     private PromptVersionAdminService service(String adminKey) {
-        return new PromptVersionAdminService(adminKey, configs, useCaseSetups, new TransactionTemplate(database));
+        return new PromptVersionAdminService(adminKey, configs, auditEvents, useCaseSetups,
+                new TransactionTemplate(database));
     }
 }

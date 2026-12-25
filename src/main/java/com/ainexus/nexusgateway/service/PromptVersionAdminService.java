@@ -1,6 +1,7 @@
 package com.ainexus.nexusgateway.service;
 
 import com.ainexus.nexusgateway.exception.NexusException;
+import com.ainexus.nexusgateway.repository.AuditEventRepository;
 import com.ainexus.nexusgateway.repository.UseCaseConfigRepository;
 import com.ainexus.nexusgateway.repository.UseCaseConfigRepository.SetupIds;
 import java.nio.charset.StandardCharsets;
@@ -18,14 +19,16 @@ public class PromptVersionAdminService {
 
     private final String adminKey;
     private final UseCaseConfigRepository configs;
+    private final AuditEventRepository auditEvents;
     private final UseCaseSetupService useCaseSetups;
     private final TransactionTemplate transaction;
 
     public PromptVersionAdminService(@Value("${nexus.admin-key}") String adminKey,
-                        UseCaseConfigRepository configs, UseCaseSetupService useCaseSetups,
-                        TransactionTemplate transaction) {
+                        UseCaseConfigRepository configs, AuditEventRepository auditEvents,
+                        UseCaseSetupService useCaseSetups, TransactionTemplate transaction) {
         this.adminKey = adminKey;
         this.configs = configs;
+        this.auditEvents = auditEvents;
         this.useCaseSetups = useCaseSetups;
         this.transaction = transaction;
     }
@@ -38,10 +41,15 @@ public class PromptVersionAdminService {
                 .orElseThrow(() -> new NexusException(404, "SETUP_NOT_FOUND",
                         "No setup for " + useCaseKey + " version " + version));
 
-        // 1. Change Postgres. In a transaction, both updates happen or neither does
+        // 1. Change Postgres. In a transaction, the switch and its audit record both happen, or neither does
         transaction.executeWithoutResult(status -> {
+            String oldVersion = configs.findActive(setupIds.getApplicationId(), useCaseKey)
+                    .map(config -> String.valueOf(config.getPromptVersion().getVersion()))
+                    .orElse(null);
             configs.switchOffAllSetups(setupIds.getUseCaseId());
             configs.switchOnSetup(setupIds.getConfigId());
+            auditEvents.save("PROMPT_VERSION_SWITCHED", application, useCaseKey,
+                    oldVersion, String.valueOf(version));
         });
 
         // 2. Remove the old copy from Redis, only after the change is saved
