@@ -16,6 +16,8 @@ import com.ainexus.nexusgateway.config.SecurityConfig;
 import com.ainexus.nexusgateway.entity.ConsoleUser;
 import com.ainexus.nexusgateway.service.ConsoleAccess;
 import com.ainexus.nexusgateway.service.LoginGuard;
+import com.ainexus.nexusgateway.service.LoginHistory;
+import com.ainexus.nexusgateway.service.OwnPasswordService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +46,11 @@ class ConsoleLoginTest {
     @MockitoBean
     private LoginGuard loginGuard;
     @MockitoBean
+    private LoginHistory history;
+    @MockitoBean
     private ConsoleAccess access;
+    @MockitoBean
+    private OwnPasswordService passwords;
 
     @BeforeEach
     void setUp() {
@@ -89,6 +95,7 @@ class ConsoleLoginTest {
         logIn("ananya@example.com", "a-long-password").andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_TRIES"));
 
+        verify(history).locked(any());
         verify(users, never()).loadUserByUsername(anyString());
     }
 

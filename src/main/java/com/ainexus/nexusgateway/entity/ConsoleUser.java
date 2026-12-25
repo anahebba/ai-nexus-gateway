@@ -25,11 +25,16 @@ public class ConsoleUser {
     }
 
     public void switchOff() { active = false; }
+    public void switchOn() { active = true; }
+    public void changePassword(String newHash) { passwordHash = newHash; }
 
     public UUID getId() { return id; }
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public String getRole() { return role; }
     public boolean isAdmin() { return "ADMIN".equals(role); }
+    public boolean isAuditor() { return "AUDITOR".equals(role); }
+    // Viewers and auditors only look
+    public boolean isReader() { return isAuditor() || "VIEWER".equals(role); }
     public boolean isActive() { return active; }
 }

@@ -10,6 +10,7 @@ import com.ainexus.nexusgateway.dto.ExecuteResult;
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.service.ExecutionService;
 import com.ainexus.nexusgateway.service.LoginGuard;
+import com.ainexus.nexusgateway.service.LoginHistory;
 import java.math.BigDecimal;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -33,9 +34,11 @@ class ExecuteControllerTest {
 
     @MockitoBean
     private ExecutionService service;
-    // SecurityConfig needs it
+    // SecurityConfig needs these two
     @MockitoBean
     private LoginGuard loginGuard;
+    @MockitoBean
+    private LoginHistory history;
 
     @Test
     void returnsTheResultAsJson() throws Exception {

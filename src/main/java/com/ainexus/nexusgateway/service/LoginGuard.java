@@ -64,7 +64,7 @@ public class LoginGuard {
     }
 
     // Online, the real address comes in a header. On the laptop there is no such header
-    private String address(HttpServletRequest login) {
+    String address(HttpServletRequest login) {
         String fromHeader = addressHeader.isBlank() ? null : login.getHeader(addressHeader);
         return fromHeader == null ? login.getRemoteAddr() : fromHeader;
     }

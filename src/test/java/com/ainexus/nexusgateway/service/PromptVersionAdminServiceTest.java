@@ -52,7 +52,7 @@ class PromptVersionAdminServiceTest {
         InOrder order = inOrder(configs, auditEvents, database, useCaseSetups);
         order.verify(configs).switchOffAllSetups(useCaseId);
         order.verify(configs).switchOnSetup(configId);
-        order.verify(auditEvents).save("PROMPT_VERSION_SWITCHED", "salary-app", "greet", "1", "3");
+        order.verify(auditEvents).save(null, "PROMPT_VERSION_SWITCHED", "salary-app", "greet", "1", "3");
         order.verify(database).commit(null);
         order.verify(useCaseSetups).removeFromRedis(appId, "greet");
     }
@@ -62,7 +62,7 @@ class PromptVersionAdminServiceTest {
         when(configs.findIdsForPromptVersion("salary-app", "greet", 3))
                 .thenReturn(Optional.of(mock(SetupIds.class)));
         doThrow(new IllegalStateException("audit failed"))
-                .when(auditEvents).save(anyString(), anyString(), anyString(), any(), anyString());
+                .when(auditEvents).save(any(), anyString(), anyString(), anyString(), any(), anyString());
 
         assertThatThrownBy(() -> service("secret").activatePromptVersion("secret", "salary-app", "greet", 3))
                 .hasMessage("audit failed");

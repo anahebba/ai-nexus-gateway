@@ -1,5 +1,6 @@
 package com.ainexus.nexusgateway.repository;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -19,7 +20,14 @@ class AuditEventRepositoryTest {
 
     @BeforeEach
     void addOneRecord() {
-        auditEvents.save("PROMPT_VERSION_SWITCHED", "salary-app", "insights.test", null, "3");
+        auditEvents.save("ananya@example.com", "PROMPT_VERSION_SWITCHED", "salary-app", "insights.test", null, "3");
+    }
+
+    @Test
+    void showsWhoMadeTheChange() {
+        assertThat(auditEvents.findLatest(100))
+                .anySatisfy(entry -> assertThat(entry.changedItem()).isEqualTo("insights.test"))
+                .anySatisfy(entry -> assertThat(entry.changedBy()).isEqualTo("ananya@example.com"));
     }
 
     @Test

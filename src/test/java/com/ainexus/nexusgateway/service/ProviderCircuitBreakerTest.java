@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ainexus.nexusgateway.service.ProviderCircuitBreaker.Decision;
+import com.ainexus.nexusgateway.service.ProviderCircuitBreaker.State;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,6 +84,17 @@ class ProviderCircuitBreakerTest {
 
         assertThat(breaker.mayAsk("CLAUDE")).isEqualTo(Decision.ASK_AS_TEST);
         assertThat(breaker.mayAsk("CLAUDE")).isEqualTo(Decision.DO_NOT_ASK);
+    }
+
+    @Test
+    void showsItsStateToTheConsole() {
+        assertThat(breaker.stateOf("CLAUDE")).isEqualTo(State.CLOSED);
+
+        when(redis.hasKey("circuit:CLAUDE:was-down")).thenReturn(true);
+        assertThat(breaker.stateOf("CLAUDE")).isEqualTo(State.HALF_OPEN);
+
+        when(redis.hasKey("circuit:CLAUDE:open")).thenReturn(true);
+        assertThat(breaker.stateOf("CLAUDE")).isEqualTo(State.OPEN);
     }
 
     @Test

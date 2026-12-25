@@ -1,8 +1,11 @@
 package com.ainexus.nexusgateway.controller;
 
+import com.ainexus.nexusgateway.dto.ConsolePerson;
 import com.ainexus.nexusgateway.service.ConsoleUserAdminService;
 import java.security.Principal;
+import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,6 +28,12 @@ public class ConsoleUserAdminController {
         this.service = service;
     }
 
+    @GetMapping
+    @ResponseStatus(HttpStatus.OK)
+    public List<ConsolePerson> everybody(Principal admin) {
+        return service.everybody(admin.getName());
+    }
+
     @PostMapping("/add")
     public void add(Principal admin, @RequestBody NewPerson person) {
         service.addPerson(admin.getName(), person.email(), person.role(), person.startPassword());
@@ -43,5 +52,10 @@ public class ConsoleUserAdminController {
     @PostMapping("/switch-off")
     public void switchOff(Principal admin, @RequestBody Person person) {
         service.switchOff(admin.getName(), person.email());
+    }
+
+    @PostMapping("/switch-on")
+    public void switchOn(Principal admin, @RequestBody Person person) {
+        service.switchOn(admin.getName(), person.email());
     }
 }

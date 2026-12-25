@@ -34,7 +34,7 @@ public class ApiKeyService {
 
     // SHA-256 is one-way: the same text always gives the same hash,
     // but a hash cannot be turned back into the text
-    private String sha256(String value) {
+    static String sha256(String value) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(StandardCharsets.UTF_8));

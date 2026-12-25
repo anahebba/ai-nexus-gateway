@@ -52,7 +52,10 @@ There is no model, prompt or provider in the request. The response says what was
 - **Keeps the active setup in Redis** for 60 seconds, and removes it when an admin switches the prompt version.
 - **Does the paperwork after the answer.** Each call becomes one Kafka event. Separate readers save the log and keep hourly totals, so they never slow the caller down.
 - **Records changes.** Switching a prompt version writes an audit record in the same transaction, and Postgres refuses to edit or delete it.
-- **Shows usage** on a small page at `/usage.html`: calls, cost, failures and speed for one application.
+- **Has a web console** at `/console/`, built with React. It shows where the calls go right now, including the state of the circuit breaker, the calls of the last 14 days, cost and budget. Prompts and budgets can be changed there.
+- **Registers an application without SQL.** An admin enters a name and a budget and gets a key, which is shown once and stored only as a hash. AI jobs, new prompt versions, backups and new keys are added in the console too.
+- **Has a security page** with logins, failed tries, locked addresses and the calls that were stopped. The list of changes can be filtered and downloaded.
+- **Lets people in by role.** Admins see every application. Auditors see everything and change nothing. Developers and viewers see only the applications they were given, and that is checked on the server at every request.
 - **Gives clear errors** without leaking the provider's internal details.
 
 ## How a call works
@@ -115,6 +118,12 @@ An event carries tokens, cost and status, but never the prompt, the answer or a 
 | Backup answers are not saved | Callers get the main model again as soon as it is back | The same question asks the backup again |
 | 20 seconds for Claude, 40 for the backup | Both fit into the 70 seconds that the client waits | A very slow answer is cut off |
 | Circuit breaker state in Redis, not in memory | One copy learns that a provider is down, and all copies know it | One more read for each call |
+| Console login with a session in Redis, not a JWT | Logging out or switching a person off works at once, on every copy | Nobody can log in while Redis is down |
+| The session holds only the identity, and rights are read on every request | Taking away access works at the next click | One small query for each click |
+| Login tries are counted before the password is checked, for each email and address | Many tries at the same moment cannot slip through, and a stranger cannot lock out the real user | An office that shares one address shares the count for that address |
+| An application that is not yours answers 404, not 403 | Nobody can find out which applications exist | The message is less precise |
+| A budget change sends the old value too | When two admins change it together, the second one is told, and nothing is overwritten | They have to look again |
+| React and the API have the same address | No CORS, and no token in JavaScript | The console is released together with the gateway |
 | `SET NX` picks the one call that tests the provider | Other callers do not wait for a provider that may still be down | That one caller can wait longer |
 | Log and totals through Kafka | The caller gets the answer first, and a new report is only a new reader | The usage page can be a moment behind |
 | One id per call, used in the event and as the primary key | Kafka can deliver an event twice, and there is still one row | One extra read per saved row |
@@ -126,7 +135,7 @@ An event carries tokens, cost and status, but never the prompt, the answer or a 
 
 ## Tech
 
-Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL, Redis, Kafka, Flyway, JUnit, Mockito, Docker, GitHub Actions. Hosted on Render, with the database on Neon.
+Java 21, Spring Boot 4, Spring Security, Spring Data JPA, PostgreSQL, Redis, Kafka, Flyway, JUnit, Mockito, Docker, GitHub Actions. The console uses React, MUI, React Query and Vite. Hosted on Render, with the database on Neon.
 
 ## Run it locally
 
@@ -162,6 +171,25 @@ curl -X POST localhost:8090/v1/use-cases/insights.narrative/execute \
 ```
 
 `nx_demo_key` exists only in this local sample data.
+
+### The console
+
+Add your first admin to `.env` and restart. The admin is made only when nobody can log in yet, and the password needs at least 12 characters.
+
+```
+NEXUS_FIRST_ADMIN_EMAIL=you@example.com
+NEXUS_FIRST_ADMIN_PASSWORD=choose_a_long_password
+```
+
+Node 22.12 or newer is needed for the page.
+
+```bash
+cd console
+npm install
+npm run dev
+```
+
+Open http://localhost:5174. The Docker image builds the page itself and serves it at `/console/`.
 
 ## Tests
 
@@ -219,6 +247,7 @@ The modes are `ok`, `busy`, `busy-twice`, `wrong-key` and `silent`. To use Ollam
 | `exception` | Errors and how they become JSON responses |
 | `reader` | Kafka readers: the execution log and the hourly totals |
 | `config` | Kafka topics, and what happens when an event fails |
+| `console/` | The React console |
 | `provider` | The provider interface, with adapters for Claude and Ollama |
 
 ## First client
@@ -232,7 +261,7 @@ My [employee salary management app](https://github.com/anahebba/Employee-salary-
 - Calls that ask the same question at the same moment can each reach the provider.
 - The online version runs without Kafka. It saves the log directly, and has no hourly totals.
 - If Kafka and Postgres are both down, a log row is lost.
-- The audit log records what changed and when, but not who, because there is one admin key. Changes made directly in the database are not recorded.
+- The audit log knows the person for changes made in the console, but not for changes made with the admin key. Changes made directly in the database are not recorded.
 - The backup has no circuit breaker of its own, and one that costs more than the main model would need its own budget check.
 - If the connection breaks after the provider has done the work, a retry can be paid for twice.
 - The `retry-after` header is not read.
@@ -242,4 +271,4 @@ My [employee salary management app](https://github.com/anahebba/Employee-salary-
 
 ## Next
 
-A React admin console, and guardrails.
+Guardrails, and signing in to the console with Google.

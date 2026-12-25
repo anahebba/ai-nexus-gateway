@@ -1,6 +1,7 @@
 package com.ainexus.nexusgateway.config;
 
 import com.ainexus.nexusgateway.service.LoginGuard;
+import com.ainexus.nexusgateway.service.LoginHistory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -24,7 +25,8 @@ public class SecurityConfig {
 
     @Bean
     @Order(1)
-    public SecurityFilterChain peopleInTheConsole(HttpSecurity http, LoginGuard loginGuard) throws Exception {
+    public SecurityFilterChain peopleInTheConsole(HttpSecurity http, LoginGuard loginGuard,
+                                                  LoginHistory history) throws Exception {
         return http
                 .securityMatcher("/v1/console/**")
                 .authorizeHttpRequests(rules -> rules.anyRequest().authenticated())
@@ -33,15 +35,17 @@ public class SecurityConfig {
                         .usernameParameter("email")
                         .successHandler((request, response, person) -> {
                             loginGuard.recordSuccess(request);
+                            history.loggedIn(request);
                             response.setStatus(204);
                         })
                         .failureHandler((request, response, problem) -> {
+                            history.wrongPassword(request);
                             response.setStatus(401);
                             response.setContentType("application/json");
                             response.getWriter().write(
                                     "{\"code\":\"LOGIN_FAILED\",\"message\":\"Email or password is wrong\"}");
                         }))
-                .addFilterBefore(new LoginGuardFilter(loginGuard, LOGIN_URL),
+                .addFilterBefore(new LoginGuardFilter(loginGuard, history, LOGIN_URL),
                         UsernamePasswordAuthenticationFilter.class)
                 .logout(logout -> logout
                         .logoutUrl("/v1/console/logout")
@@ -59,7 +63,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(rules -> rules
                         // These check a key themselves, or show nothing private
                         .requestMatchers("/v1/use-cases/**", "/v1/usage", "/v1/admin/**",
-                                "/usage.html", "/actuator/health/**", "/error").permitAll()
+                                "/usage.html", "/", "/console", "/console/**",
+                                "/actuator/health/**", "/error").permitAll()
                         .anyRequest().denyAll())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // No cookies here, so another website has nothing to misuse

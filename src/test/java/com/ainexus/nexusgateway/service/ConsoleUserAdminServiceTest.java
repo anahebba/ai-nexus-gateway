@@ -49,7 +49,7 @@ class ConsoleUserAdminServiceTest {
         assertThatThrownBy(() -> service.addPerson(ADMIN, "ravi@example.com", "DEVELOPER", "short"))
                 .hasMessage("The password needs 12 to 72 characters");
         assertThatThrownBy(() -> service.addPerson(ADMIN, "ravi@example.com", "BOSS", "a-long-password"))
-                .hasMessage("The role must be ADMIN, DEVELOPER or VIEWER");
+                .hasMessage("The role must be ADMIN, DEVELOPER, VIEWER or AUDITOR");
         verify(users, never()).save(any());
     }
 

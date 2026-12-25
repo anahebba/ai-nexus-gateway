@@ -36,7 +36,11 @@ public class PromptVersionAdminService {
     public void activatePromptVersion(String key, String application, String useCaseKey, int version) {
         // An app's own key is not enough here
         checkAdmin(key);
+        switchVersion(null, application, useCaseKey, version);
+    }
 
+    /** For the console, where we know the person. Check first that they may do this. */
+    public void switchVersion(String changedBy, String application, String useCaseKey, int version) {
         SetupIds setupIds = configs.findIdsForPromptVersion(application, useCaseKey, version)
                 .orElseThrow(() -> new NexusException(404, "SETUP_NOT_FOUND",
                         "No setup for " + useCaseKey + " version " + version));
@@ -48,7 +52,7 @@ public class PromptVersionAdminService {
                     .orElse(null);
             configs.switchOffAllSetups(setupIds.getUseCaseId());
             configs.switchOnSetup(setupIds.getConfigId());
-            auditEvents.save("PROMPT_VERSION_SWITCHED", application, useCaseKey,
+            auditEvents.save(changedBy, "PROMPT_VERSION_SWITCHED", application, useCaseKey,
                     oldVersion, String.valueOf(version));
         });
 

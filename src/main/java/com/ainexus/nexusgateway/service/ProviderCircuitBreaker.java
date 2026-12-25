@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 public class ProviderCircuitBreaker {
 
     public enum Decision { ASK, ASK_AS_TEST, DO_NOT_ASK }
+    public enum State { CLOSED, OPEN, HALF_OPEN, UNKNOWN }
 
     private static final Logger log = LoggerFactory.getLogger(ProviderCircuitBreaker.class);
     // Failures from long ago should not open the breaker today
@@ -53,6 +54,18 @@ public class ProviderCircuitBreaker {
         } catch (DataAccessException e) {
             log.warn("Could not read the circuit breaker, so the provider is asked: {}", e.getMessage());
             return Decision.ASK;
+        }
+    }
+
+    /** Only for showing it in the console. It changes nothing. */
+    public State stateOf(String provider) {
+        try {
+            if (exists(openKey(provider))) {
+                return State.OPEN;
+            }
+            return exists(wasDownKey(provider)) ? State.HALF_OPEN : State.CLOSED;
+        } catch (DataAccessException e) {
+            return State.UNKNOWN;
         }
     }
 

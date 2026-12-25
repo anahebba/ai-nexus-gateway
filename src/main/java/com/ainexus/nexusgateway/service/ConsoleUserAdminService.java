@@ -1,13 +1,19 @@
 package com.ainexus.nexusgateway.service;
 
+import com.ainexus.nexusgateway.dto.ConsolePerson;
 import com.ainexus.nexusgateway.entity.Application;
 import com.ainexus.nexusgateway.entity.ConsoleUser;
 import com.ainexus.nexusgateway.exception.NexusException;
 import com.ainexus.nexusgateway.repository.AuditEventRepository;
 import com.ainexus.nexusgateway.repository.ConsoleUserAppRepository;
+import com.ainexus.nexusgateway.repository.ConsoleUserAppRepository.PersonAndApp;
 import com.ainexus.nexusgateway.repository.ConsoleUserRepository;
-import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -16,10 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class ConsoleUserAdminService {
 
-    private static final Set<String> ROLES = Set.of("ADMIN", "DEVELOPER", "VIEWER");
-    private static final int SHORTEST_PASSWORD = 12;
-    // BCrypt cannot use more than 72 bytes
-    private static final int LONGEST_PASSWORD_BYTES = 72;
+    private static final Set<String> ROLES = Set.of("ADMIN", "DEVELOPER", "VIEWER", "AUDITOR");
 
     private final ConsoleAccess access;
     private final ConsoleUserRepository users;
@@ -39,13 +42,22 @@ public class ConsoleUserAdminService {
         this.transaction = transaction;
     }
 
+    public List<ConsolePerson> everybody(String email) {
+        access.onlyAdminOrAuditor(email);
+        Map<UUID, List<String>> appsByPerson = userApps.findAll().stream().collect(Collectors.groupingBy(
+                PersonAndApp::userId, Collectors.mapping(PersonAndApp::appName, Collectors.toList())));
+        return users.findAll().stream()
+                .sorted(Comparator.comparing(ConsoleUser::getEmail, String.CASE_INSENSITIVE_ORDER))
+                .map(person -> new ConsolePerson(person.getEmail(), person.getRole(), person.isActive(),
+                        appsByPerson.getOrDefault(person.getId(), List.of())))
+                .toList();
+    }
+
     public void addPerson(String adminEmail, String email, String role, String startPassword) {
         access.onlyAdmin(adminEmail);
         check(email != null && email.contains("@") && email.length() <= 254, "The email is not valid");
-        check(role != null && ROLES.contains(role), "The role must be ADMIN, DEVELOPER or VIEWER");
-        check(startPassword != null && startPassword.length() >= SHORTEST_PASSWORD
-                        && startPassword.getBytes(StandardCharsets.UTF_8).length <= LONGEST_PASSWORD_BYTES,
-                "The password needs 12 to 72 characters");
+        check(role != null && ROLES.contains(role), "The role must be ADMIN, DEVELOPER, VIEWER or AUDITOR");
+        PasswordRule.check(startPassword);
         if (users.findByEmailIgnoreCase(email.strip()).isPresent()) {
             throw new NexusException(409, "PERSON_EXISTS", "This person is already there");
         }
@@ -87,6 +99,16 @@ public class ConsoleUserAdminService {
             person.switchOff();
             users.save(person);
             auditEvents.save(adminEmail, "PERSON_SWITCHED_OFF", null, person.getEmail(), "active", "off");
+        });
+    }
+
+    public void switchOn(String adminEmail, String email) {
+        access.onlyAdmin(adminEmail);
+        ConsoleUser person = find(email);
+        transaction.executeWithoutResult(status -> {
+            person.switchOn();
+            users.save(person);
+            auditEvents.save(adminEmail, "PERSON_SWITCHED_ON", null, person.getEmail(), "off", "active");
         });
     }
 

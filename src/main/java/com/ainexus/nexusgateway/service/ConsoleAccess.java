@@ -35,9 +35,25 @@ public class ConsoleAccess {
         }
     }
 
+    public void onlyAdminOrAuditor(String email) {
+        if (!seesEverything(activePerson(email))) {
+            throw new NexusException(403, "NOT_ALLOWED", "Only an admin or an auditor can see this");
+        }
+    }
+
+    public void notReader(String email) {
+        if (activePerson(email).isReader()) {
+            throw new NexusException(403, "NOT_ALLOWED", "You can look, but not change anything");
+        }
+    }
+
     public List<Application> appsOf(String email) {
         ConsoleUser person = activePerson(email);
-        return person.isAdmin() ? apps.findAllByOrderByName() : apps.findAppsOf(person.getId());
+        return seesEverything(person) ? apps.findAllByOrderByName() : apps.findAppsOf(person.getId());
+    }
+
+    private boolean seesEverything(ConsoleUser person) {
+        return person.isAdmin() || person.isAuditor();
     }
 
     // The same answer for "not yours" and "does not exist", so nobody can find out which apps there are

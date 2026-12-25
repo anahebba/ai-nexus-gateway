@@ -1,5 +1,6 @@
 package com.ainexus.nexusgateway.repository;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -12,6 +13,19 @@ public class ConsoleUserAppRepository {
 
     public ConsoleUserAppRepository(JdbcClient database) {
         this.database = database;
+    }
+
+    public record PersonAndApp(UUID userId, String appName) {}
+
+    public List<PersonAndApp> findAll() {
+        return database.sql("""
+                SELECT list.console_user_id, a.name FROM console_user_app list
+                JOIN application a ON a.id = list.application_id
+                ORDER BY a.name
+                """)
+                .query((row, number) -> new PersonAndApp(
+                        row.getObject("console_user_id", UUID.class), row.getString("name")))
+                .list();
     }
 
     /** Returns false when the person had this app already. */

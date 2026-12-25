@@ -71,6 +71,33 @@ class ConsoleAccessTest {
         assertThatThrownBy(() -> access.onlyAdmin("ravi@example.com")).hasMessage("Only an admin can do this");
     }
 
+    @Test
+    void viewersAndAuditorsCanOnlyLook() {
+        when(users.findByEmailIgnoreCase("meera@example.com"))
+                .thenReturn(Optional.of(new ConsoleUser("meera@example.com", "hash", "VIEWER")));
+
+        when(users.findByEmailIgnoreCase("auditor@example.com"))
+                .thenReturn(Optional.of(new ConsoleUser("auditor@example.com", "hash", "AUDITOR")));
+
+        access.notReader("ravi@example.com");
+        assertThatThrownBy(() -> access.notReader("meera@example.com"))
+                .hasMessage("You can look, but not change anything");
+        assertThatThrownBy(() -> access.notReader("auditor@example.com"))
+                .hasMessage("You can look, but not change anything");
+    }
+
+    @Test
+    void anAuditorSeesEveryAppAndTheAuditPages() {
+        when(users.findByEmailIgnoreCase("auditor@example.com"))
+                .thenReturn(Optional.of(new ConsoleUser("auditor@example.com", "hash", "AUDITOR")));
+
+        assertThat(access.appsOf("auditor@example.com")).hasSize(2);
+        access.onlyAdminOrAuditor("auditor@example.com");
+        assertThatThrownBy(() -> access.onlyAdmin("auditor@example.com")).hasMessage("Only an admin can do this");
+        assertThatThrownBy(() -> access.onlyAdminOrAuditor("ravi@example.com"))
+                .hasMessage("Only an admin or an auditor can see this");
+    }
+
     private Application app(String name) {
         Application app = mock(Application.class);
         when(app.getName()).thenReturn(name);
